@@ -20,3 +20,6 @@ Replace `<uuid>` with the literal UUID above (not the placeholder). Tell Claude 
 | 8 | Without the firmware probe, if run 6 reports an init failure | `... engine ... --no-probe` |
 
 Expected: `[init] state=ready` (or `degraded` if the firmware probe is silent), one `[snapshot]` line per second, `[stats]` at the end with `lostReports` near 0.
+
+## UI check
+`swift run SwitchLinkApp`, then Scan for Controllers (Cmd+R), SYNC on the controller, Connect. Check: Input Tester shows every button you press (and the event list), sticks move, input rate near 33 Hz, Diagnostics shows lost reports near 0. Note anything that looks wrong, including which way the sticks move (axis direction is unverified).

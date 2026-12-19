@@ -27,6 +27,7 @@ public enum InitPlan: Sendable, Equatable {
 }
 
 public struct InitReport: Sendable, Equatable {
+    public init() {}
     public var steps: [String] = []
     public var firmware: FirmwareInfo?
     public var firmwareStatus: FirmwareStatus = .unknown
@@ -44,6 +45,8 @@ public struct ProtocolStats: Sendable, Equatable {
     public var malformedResponses = 0    // SL-PR-003
     public var unsolicitedResponses = 0  // SL-PR-007 candidates
     public var commandTimeouts = 0       // SL-PR-002
+
+    public init() {}
 }
 
 /// L4 Protocol Engine (PRO-001, API-001 §4.2): command encoding and dispatch with one command in

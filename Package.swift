@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "SwitchLinkBluetooth", targets: ["SwitchLinkBluetooth"]),
         .library(name: "SwitchLinkProtocol", targets: ["SwitchLinkProtocol"]),
         .executable(name: "switchlink-poc", targets: ["switchlink-poc"]),
+        .executable(name: "SwitchLinkApp", targets: ["SwitchLinkApp"]),
     ],
     targets: [
         // L3 Connectivity layer (BLE-001). No third-party dependencies (NFR-016).
@@ -25,6 +26,18 @@ let package = Package(
                 .unsafeFlags([
                     "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
                     "-Xlinker", "__info_plist", "-Xlinker", "Sources/switchlink-poc/Info.plist",
+                ])
+            ]
+        ),
+        // First SwiftUI front end (UI-001 §5.1-5.3, 5.8 subset). Runs with `swift run SwitchLinkApp`.
+        .executableTarget(
+            name: "SwitchLinkApp",
+            dependencies: ["SwitchLinkBluetooth", "SwitchLinkProtocol"],
+            exclude: ["Info.plist"],
+            linkerSettings: [
+                .unsafeFlags([
+                    "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
+                    "-Xlinker", "__info_plist", "-Xlinker", "Sources/SwitchLinkApp/Info.plist",
                 ])
             ]
         ),
