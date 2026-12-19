@@ -40,5 +40,5 @@ Research notes backing the documents are in `research/`.
 - Do not commit generated archives (e.g. `SwitchLink-Documentation.zip`).
 
 ## Hardware and environment
-- Target: macOS 15+ (baseline pending API confirmation), Apple Silicon. The Mac Studio is the destination machine; the laptop is only a test bench, so keep nothing permanent there.
+- Target: macOS 15+ (baseline pending API confirmation), Apple Silicon.
 - No hardware verification exists yet; PoC-BT-01 (real controller connection) is the first gate.
