@@ -6,15 +6,13 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var m = model
-        NavigationSplitView {
-            List(AppSection.allCases, selection: $m.section) { s in
-                Label(s.rawValue, systemImage: s.symbol).tag(s)
-                    .badge(badge(for: s))
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
-        } detail: {
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
             VStack(spacing: 0) {
+                HStack { Spacer(); StatusPill() }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                Divider()
                 if let message = model.errorMessage {
                     ErrorBanner(message: message) { model.errorMessage = nil }
                 }
@@ -25,7 +23,37 @@ struct RootView: View {
                 }
             }
         }
-        .toolbar { ToolbarItem(placement: .status) { StatusPill() } }
+    }
+
+    /// Plain buttons instead of a native sidebar `List`: the list did not react to clicks when the app
+    /// runs as a bare executable (not an .app bundle). Selected row uses fill and bold text, not colour alone.
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { index, s in
+                let selected = model.section == s
+                Button {
+                    model.section = s
+                } label: {
+                    HStack {
+                        Label(s.rawValue, systemImage: s.symbol).fontWeight(selected ? .semibold : .regular)
+                        Spacer()
+                        if badge(for: s) > 0 { Text("\(badge(for: s))").font(.caption).padding(.horizontal, 6)
+                            .background(.quaternary, in: Capsule()) }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(selected ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(10)
+        .frame(width: 200)
+        .background(.quaternary.opacity(0.3))
     }
 
     private func badge(for s: AppSection) -> Int {
