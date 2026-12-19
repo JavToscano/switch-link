@@ -182,6 +182,7 @@ func runConnect(_ args: [String]) async {
     await manager.requestRSSI()
     try? await Task.sleep(for: .seconds(2))
     await manager.refreshWriteCapacity()
+    try? await Task.sleep(for: .milliseconds(300))   // the event arrives asynchronously
     ev.write("selected-later", ["writeCapacity": await manager.writeCapacity ?? -1])
     try? await Task.sleep(for: .seconds(seconds))
     ev.write("cadence", cadence.summary())
