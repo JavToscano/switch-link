@@ -20,6 +20,8 @@ Harness: `switchlink-poc` (Sources/switchlink-poc). Host: macOS on Apple Silicon
 | Step 8: cadence over 60 s | 2059 reports; inter-arrival median 30.0 ms, P95 30.4 ms, min 2.1 ms, max 60.0 ms (about 33 reports/s) | `cadence` |
 | Step 6: write capacity | 20 bytes read at connect time; likely read before the MTU exchange (a 112-byte notification was received), so re-read added to the harness | `selected` |
 
+Note on run 1: two harness processes (one started by the user, one by the agent in a separate terminal tab) ran at the same time against the same controller. Both connected, subscribed to `f9` and got 2059 reports each with the same 30 ms cadence, so this is one shared link, not two independent reproductions. It also shows that macOS lets two processes subscribe to the same peripheral at once (assumption to confirm in BLE-001 §14).
+
 ## Not yet answered
 - Which bits are buttons and which bytes are sticks/IMU/battery in the 112-byte `f9` report (needs a capture with button presses: `--log-all`).
 - `f8` behaviour when subscribed instead of `f9` (step 7 comparison).
