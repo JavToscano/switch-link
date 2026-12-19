@@ -69,11 +69,22 @@ final class Cadence: @unchecked Sendable {
 
 final class ScanState: @unchecked Sendable {
     private let lock = NSLock()
-    private var seen = Set<PeripheralID>()
     private var started = false
+    private var stats: [PeripheralID: (count: Int, min: Int, max: Int, payloads: Set<String>)] = [:]
     func markStarted() -> Bool { lock.lock(); defer { lock.unlock() }; defer { started = true }; return !started }
-    func insert(_ id: PeripheralID) -> Bool { lock.lock(); defer { lock.unlock() }; return seen.insert(id).inserted }
-    var count: Int { lock.lock(); defer { lock.unlock() }; return seen.count }
+    /// True the first time a peripheral is seen or when its payload changes (print only then).
+    func record(_ id: PeripheralID, rssi: Int, payload: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        var e = stats[id] ?? (0, rssi, rssi, [])
+        let isNew = !e.payloads.contains(payload)
+        e.count += 1; e.min = min(e.min, rssi); e.max = max(e.max, rssi); e.payloads.insert(payload)
+        stats[id] = e
+        return isNew
+    }
+    var summary: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return stats.map { "\($0.key): \($0.value.count) reports, rssi \($0.value.min)...\($0.value.max), \($0.value.payloads.count) distinct payload(s)" }
+    }
 }
 
 func runScan(_ args: [String]) async {
@@ -92,15 +103,16 @@ func runScan(_ args: [String]) async {
             case .discovered(let id, let ad):
                 let cls = classifier.classify(ad)
                 guard all || cls != .nonCandidate else { continue }
-                let first = box.insert(id)
-                print("\(first ? "NEW " : "    ")\(id) rssi=\(ad.rssi) name=\(ad.localName ?? "-") class=\(cls) mfg=\(ad.manufacturerData.map(hex) ?? "-")")
+                let first = box.record(id, rssi: ad.rssi, payload: ad.manufacturerData.map(hex) ?? "-")
+                guard first else { continue }
+                print("NEW \(id) rssi=\(ad.rssi) name=\(ad.localName ?? "-") class=\(cls) mfg=\(ad.manufacturerData.map(hex) ?? "-")")
             default: break
             }
         }
     }
     try? await Task.sleep(until: deadline, clock: .continuous)
     transport.stopScan(); reader.cancel()
-    print("scan finished: \(box.count) peripheral(s) shown")
+    print("scan finished"); box.summary.forEach { print($0) }
 }
 
 func runConnect(_ args: [String]) async {
