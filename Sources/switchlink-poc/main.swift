@@ -9,12 +9,13 @@ let usage = """
 usage:
   switchlink-poc scan [--seconds N] [--all]
       Raw scan; prints every Nintendo-looking advertisement (manufacturer data as hex).
-  switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro] [--seconds N] [--out FILE] [--log-all] [--extra fd2,f8,fde,d3bd]
+  switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro|mask] [--mask HEX] [--seconds N] [--out FILE] [--log-all] [--extra fd2,f8,fde,d3bd]
       Connect, record GATT table, subscribe, log input reports and cadence.
       --extra LIST    : also subscribe to these input characteristics (fd2 = common report 0x05, f8, fde, d3bd); their data is logged as 'response' records with the channel UUID
       --log-all       : write EVERY input report (hex + host time ns) to the file, not only the first 20
       --init none     : subscribe only (default; tests "no init" claim of Switch2Bridge)
       --init joycon2  : feature select 0x0C mask 0xFF, enable after 500 ms (Joycon2forMac, PRO-001 §8.2 B1)
+      --init mask     : feature select 0x0C with the byte given by --mask (hex, e.g. 23 = SDL IMU enable mask); same two-step set+enable as pro
       --init pro      : feature select 0x0C mask 0x2F, enable (console trace, PRO-001 §8.1 steps 12 & 21)
 """
 
@@ -179,6 +180,11 @@ func runConnect(_ args: [String]) async {
         await send([0x0c, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00])
         try? await Task.sleep(for: .milliseconds(500))
         await send([0x0c, 0x91, 0x01, 0x04, 0x00, 0x04, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00])
+    case "mask":
+        guard let m = arg("--mask", in: args).flatMap({ UInt8($0, radix: 16) }) else { print("--init mask needs --mask HEX"); exit(2) }
+        await send([0x0c, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, m, 0x00, 0x00, 0x00])
+        try? await Task.sleep(for: .milliseconds(500))
+        await send([0x0c, 0x91, 0x01, 0x04, 0x00, 0x04, 0x00, 0x00, m, 0x00, 0x00, 0x00])
     case "pro":
         await send([0x0c, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00])
         try? await Task.sleep(for: .milliseconds(500))

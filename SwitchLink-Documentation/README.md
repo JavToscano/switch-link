@@ -62,7 +62,7 @@ SwitchLink is a 100% native macOS application (Swift 6, SwiftUI, CoreBluetooth, 
 Documents reference each other instead of duplicating content; when two documents disagree, the authority above wins.
 
 ## 4. Key findings that shape the project
-- **No hardware verification exists.** Every protocol fact is evidence class C2–C4 (community research). PoC-BT-01 on a real controller is the first gate.
+- **Hardware verification is partial.** PoC-BT-01 ran on one Switch 2 Pro Controller: scan, connection, GATT discovery, input without initialization, button and stick layout, report cadence and the feature-select ACK are class C1 (see [PRO-001](03-Hardware-Protocol/PRO-001-Nintendo-Protocol-Specification.md) §18). IMU, rumble, battery semantics, pairing and sleep/wake behaviour are still C2–C4.
 - **Protocol gaps (NOT FOUND):** BLE HD-rumble format, BLE motion-block packing, battery mapping, advertised name, link-encryption use. Features depending on them are marked conditional.
 - **Virtual HID is the critical risk.** CoreHID `HIDVirtualDevice` needs macOS 15+ and the restricted entitlement `com.apple.developer.hid.virtual.device` (approval process undocumented). Apple staff indicate the OS game-controller stack ignores virtual HID devices, so Steam/emulator recognition (AC-10, AC-11) may require IOKit-HID consumers or the DriverKit alternative. ADR-006/007/010 are Provisional until PoC-VH-01/02/03.
 - **Licensing:** the main community research repository has no license; it is cited as evidence, never copied.

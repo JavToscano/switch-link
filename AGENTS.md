@@ -58,4 +58,4 @@ Research notes backing the documents are in `research/`.
 
 ## Hardware and environment
 - Target: macOS 15+ (baseline pending API confirmation), Apple Silicon.
-- No hardware verification exists yet; PoC-BT-01 (real controller connection) is the first gate.
+- PoC-BT-01 ran on one real controller (connection, GATT, buttons, sticks, 33 Hz cadence, feature-select ACK): see PRO-001 §18. The IMU and rumble PoCs are still open; the next hardware session is scripted in `research/poc-bt-01-next-session.md`.
