@@ -6,15 +6,18 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "SwitchLinkBluetooth", targets: ["SwitchLinkBluetooth"]),
+        .library(name: "SwitchLinkProtocol", targets: ["SwitchLinkProtocol"]),
         .executable(name: "switchlink-poc", targets: ["switchlink-poc"]),
     ],
     targets: [
         // L3 Connectivity layer (BLE-001). No third-party dependencies (NFR-016).
         .target(name: "SwitchLinkBluetooth"),
+        // L4 Protocol layer (PRO-001, API-001 §4.2). Depends on L3 only through the `ProtocolLink` seam.
+        .target(name: "SwitchLinkProtocol", dependencies: ["SwitchLinkBluetooth"]),
         // PoC-BT-01 harness (ROADMAP-001 P1). Throwaway-quality; not part of the shipped app.
         .executableTarget(
             name: "switchlink-poc",
-            dependencies: ["SwitchLinkBluetooth"],
+            dependencies: ["SwitchLinkBluetooth", "SwitchLinkProtocol"],
             exclude: ["Info.plist"],
             linkerSettings: [
                 // A command-line tool needs an embedded Info.plist to carry
@@ -26,5 +29,6 @@ let package = Package(
             ]
         ),
         .testTarget(name: "SwitchLinkBluetoothTests", dependencies: ["SwitchLinkBluetooth"]),
+        .testTarget(name: "SwitchLinkProtocolTests", dependencies: ["SwitchLinkProtocol", "SwitchLinkBluetooth"]),
     ]
 )

@@ -1,5 +1,6 @@
 import Foundation
 import SwitchLinkBluetooth
+import SwitchLinkProtocol
 
 // PoC-BT-01 harness (ROADMAP-001 P1, BLE-001 §15). Throwaway-quality evidence recorder.
 // It performs only passive scanning/connection/notification plus the feature-select commands
@@ -9,6 +10,7 @@ let usage = """
 usage:
   switchlink-poc scan [--seconds N] [--all]
       Raw scan; prints every Nintendo-looking advertisement (manufacturer data as hex).
+  switchlink-poc engine <peripheral-uuid> [--mask HEX] [--no-probe] [--seconds N]   (P3: ProtocolEngine over the real controller; prints init report, 1 snapshot/s and statistics)
   switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro|mask] [--mask HEX] [--seconds N] [--out FILE] [--log-all] [--extra fd2,f8,fde,d3bd]
       Connect, record GATT table, subscribe, log input reports and cadence.
       --extra LIST    : also subscribe to these input characteristics (fd2 = common report 0x05, f8, fde, d3bd); their data is logged as 'response' records with the channel UUID
@@ -204,9 +206,38 @@ func runConnect(_ args: [String]) async {
     eventTask.cancel(); inputTask.cancel(); responseTask.cancel()
 }
 
+func runEngine(_ args: [String]) async {
+    guard args.count >= 2, let uuid = UUID(uuidString: args[1]) else { print(usage); exit(2) }
+    let seconds = Int(arg("--seconds", in: args) ?? "") ?? 20
+    let mask = arg("--mask", in: args).flatMap { UInt8($0, radix: 16) }
+    let manager = BluetoothManager(transport: CoreBluetoothTransport())
+    var cfg = ProtocolConfig()
+    cfg.probeFirmware = !args.contains("--no-probe")
+    let engine = ProtocolEngine(link: manager, config: cfg)
+    await engine.start()
+    do { try await manager.connect(to: PeripheralID(uuid)) } catch { print("[connect-failed] \(error)"); exit(1) }
+    do {
+        let report = try await engine.initialize(plan: mask.map { .featureMask($0) } ?? .inputOnly)
+        print("[init] state=\(await engine.state) steps=\(report.steps) firmware=\(report.firmware.map { "\($0.versionString) type=\($0.controllerType) raw=\(hex($0.raw))" } ?? "-")")
+    } catch { print("[init-failed] \(error) state=\(await engine.state) stats=\(await engine.stats)") }
+    let printer = Task {
+        var last = Date.distantPast
+        for await s in engine.reportStream where Date().timeIntervalSince(last) >= 1 {
+            last = Date()
+            print("[snapshot] n=\(s.counter) buttons=0x\(String(s.buttons.rawValue, radix: 16)) L=(\(s.leftStick.x),\(s.leftStick.y)) R=(\(s.rightStick.x),\(s.rightStick.y)) battery=\(s.power.level) ext=\(s.power.externalPower) chg=\(s.power.charging) ind=0x\(String(s.featureIndicator, radix: 16)) motionLen=\(s.motionLength)")
+        }
+    }
+    try? await Task.sleep(for: .seconds(seconds))
+    print("[stats] \(await engine.stats)")
+    printer.cancel()
+    await engine.stop()
+    await manager.disconnect()
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "scan": await runScan(args)
 case "connect": await runConnect(args)
+case "engine": await runEngine(args)
 default: print(usage); exit(2)
 }

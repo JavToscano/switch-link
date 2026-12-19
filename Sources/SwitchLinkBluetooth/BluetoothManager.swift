@@ -15,6 +15,10 @@ public struct RawNotification: Sendable, Equatable {
     public var channel: String
     public var bytes: Data
     public var hostTime: UInt64
+
+    public init(channel: String, bytes: Data, hostTime: UInt64) {
+        self.channel = channel; self.bytes = bytes; self.hostTime = hostTime
+    }
 }
 
 public enum BluetoothEvent: Sendable, Equatable {

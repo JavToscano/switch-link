@@ -11,3 +11,12 @@ Controller in SYNC (hold the SYNC button until the LEDs blink) immediately befor
 | 5 | Battery: is byte 1 the charge state? | `... --init none --seconds 30` once with the USB cable connected, once without | Do not touch the buttons |
 
 Replace `<uuid>` with the literal UUID above (not the placeholder). Tell Claude "analiza" after each run, or after all.
+
+## P3 check (Protocol Engine on the real controller)
+| # | Goal | Command |
+|---|---|---|
+| 6 | Engine in input-only mode, firmware probe on (first hardware test of command 0x10 sub 0x01, read only) | `swift run switchlink-poc engine 9E347BEF-3048-3E7A-4125-E50EFA5FA5D8 --seconds 20` (press some buttons and move the sticks) |
+| 7 | Engine with feature select 0x2F | `swift run switchlink-poc engine 9E347BEF-3048-3E7A-4125-E50EFA5FA5D8 --mask 2f --seconds 20` |
+| 8 | Without the firmware probe, if run 6 reports an init failure | `... engine ... --no-probe` |
+
+Expected: `[init] state=ready` (or `degraded` if the firmware probe is silent), one `[snapshot]` line per second, `[stats]` at the end with `lostReports` near 0.

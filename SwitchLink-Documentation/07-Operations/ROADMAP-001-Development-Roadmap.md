@@ -123,6 +123,7 @@ Each phase lists objective, scope, tasks, dependencies, risks (RISK-001 IDs), de
 
 | Item | Content |
 |---|---|
+| Progress | **Started.** `Sources/SwitchLinkProtocol`: command codec (only safe commands are expressible, RISK-017), response matching with one command in flight, input report parser for `f9`/`f8` (all 18 button masks and stick packing checked against captures), counter tracking, init and recovery state machine, empty firmware registry; 34 tests with a fake link. **Not done (facts missing):** calibration reads (C6), motion decoding (PoC-MO-01), rumble, pairing, FR-PR-008 profile selection beyond the registry stub. Hardware check of the engine: `switchlink-poc engine <uuid>` |
 | Objective | Production protocol layer L4 |
 | Scope | FR-PR-001..010, firmware registry, DV queries (FR-DV-003/004 foundation) |
 | Tasks | Command encoder/dispatcher; response parser; input report parser; state machine; timeouts; validation and invalid-packet handling; firmware compatibility registry; error recovery; replace C3 fixtures with captured ones; resolve remaining contradictions (C4/C5, C6, C7, C8) or document |

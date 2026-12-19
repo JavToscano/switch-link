@@ -6,7 +6,7 @@ Guidance for AI coding agents working in this repository.
 SwitchLink is a 100% native macOS app (Swift 6, SwiftUI, CoreBluetooth, Swift Concurrency, SwiftData) that connects a Nintendo Switch 2 Pro Controller over BLE and republishes it as a virtual gamepad. No third-party bridge software, no cross-platform frameworks, no Electron/Node/Python in production, no cloud services.
 
 ## Current stage
-Documentation (P0) is approved. Implementation is approved **up to P1 + P2 only** (PoC-BT-01 harness and the Bluetooth Foundation, L3). Do not start P3 (Protocol Engine) or later phases, and do not add an Xcode app target, until the user approves the next phase. Ask before scaffolding anything beyond the approved scope.
+Documentation (P0) is approved. Implementation is approved **up to P3** (PoC-BT-01 harness, the Bluetooth Foundation L3 and the Protocol Engine L4). Do not start P4 or later phases, and do not add an Xcode app target, until the user approves the next phase. Ask before scaffolding anything beyond the approved scope.
 
 ## Code layout and commands
 Swift package at the repo root (Swift 6 language mode, macOS 15+, no third-party dependencies):
