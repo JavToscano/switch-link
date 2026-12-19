@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>local.switchlink.poc</string>
+    <key>CFBundleName</key>
+    <string>switchlink-poc</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>SwitchLink PoC connects to your Nintendo Switch 2 Pro Controller to record Bluetooth LE evidence. Nothing leaves this Mac.</string>
+</dict>
+</plist>

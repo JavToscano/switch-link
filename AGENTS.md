@@ -6,7 +6,24 @@ Guidance for AI coding agents working in this repository.
 SwitchLink is a 100% native macOS app (Swift 6, SwiftUI, CoreBluetooth, Swift Concurrency, SwiftData) that connects a Nintendo Switch 2 Pro Controller over BLE and republishes it as a virtual gamepad. No third-party bridge software, no cross-platform frameworks, no Electron/Node/Python in production, no cloud services.
 
 ## Current stage
-Documentation and architecture only (phase P0). **Do not create Swift files, an Xcode project or any implementation code** until the user explicitly approves moving on. Ask before scaffolding or building anything.
+Documentation (P0) is approved. Implementation is approved **up to P1 + P2 only** (PoC-BT-01 harness and the Bluetooth Foundation, L3). Do not start P3 (Protocol Engine) or later phases, and do not add an Xcode app target, until the user approves the next phase. Ask before scaffolding anything beyond the approved scope.
+
+## Code layout and commands
+Swift package at the repo root (Swift 6 language mode, macOS 15+, no third-party dependencies):
+
+| Path | Content |
+|---|---|
+| `Sources/SwitchLinkBluetooth` | L3 connectivity per BLE-001: `BluetoothManager` actor, `BLETransport` seam, `CoreBluetoothTransport` (the only file importing CoreBluetooth), classifier, GATT model, reconnection policy, `SL-BT` errors |
+| `Sources/switchlink-poc` | PoC-BT-01 CLI (`scan`, `connect`); records JSONL evidence; sends only the commands PRO-001 §13 allows |
+| `Tests/SwitchLinkBluetoothTests` | Swift Testing suites with a scripted `MockBLETransport` (DBL-BLE) |
+
+```bash
+swift build
+swift test
+swift run switchlink-poc scan --seconds 20
+```
+
+Code rules: no ATT handles in code (UUIDs only); CoreBluetooth objects never leave their queue; every timeout is a `BTConfig` parameter; protocol bytes come only from PRO-001 and keep their evidence class. Hardware cases (TC-BT-*) stay "not verified" until run against a real controller.
 
 ## Source of truth
 All specifications live in `SwitchLink-Documentation/`. Start with `SwitchLink-Documentation/README.md` (document map and reading order).

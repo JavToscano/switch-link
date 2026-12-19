@@ -1,0 +1,179 @@
+import Foundation
+import SwitchLinkBluetooth
+
+// PoC-BT-01 harness (ROADMAP-001 P1, BLE-001 §15). Throwaway-quality evidence recorder.
+// It performs only passive scanning/connection/notification plus the feature-select commands
+// that PRO-001 §13 allows. It NEVER sends flash writes, 0x0D, 0x15 or pairing commands.
+
+let usage = """
+usage:
+  switchlink-poc scan [--seconds N] [--all]
+      Raw scan; prints every Nintendo-looking advertisement (manufacturer data as hex).
+  switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro] [--seconds N] [--out FILE]
+      Connect, record GATT table, subscribe, log input reports and cadence.
+      --init none     : subscribe only (default; tests "no init" claim of Switch2Bridge)
+      --init joycon2  : feature select 0x0C mask 0xFF, enable after 500 ms (Joycon2forMac, PRO-001 §8.2 B1)
+      --init pro      : feature select 0x0C mask 0x2F, enable (console trace, PRO-001 §8.1 steps 12 & 21)
+"""
+
+func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined(separator: " ") }
+func arg(_ name: String, in a: [String]) -> String? {
+    guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
+    return a[i + 1]
+}
+
+/// Appends one JSON object per line: the PoC evidence file.
+final class Evidence: @unchecked Sendable {
+    private let handle: FileHandle?
+    private let lock = NSLock()
+    init(path: String?) {
+        if let path {
+            FileManager.default.createFile(atPath: path, contents: nil)
+            handle = FileHandle(forWritingAtPath: path)
+        } else { handle = nil }
+    }
+    func write(_ kind: String, _ fields: [String: Any] = [:]) {
+        var o = fields
+        o["t"] = ISO8601DateFormatter().string(from: Date())
+        o["kind"] = kind
+        guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return }
+        lock.lock(); defer { lock.unlock() }
+        handle?.write(d); handle?.write(Data("\n".utf8))
+        print("[\(kind)] \(fields.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " "))")
+    }
+}
+
+/// Inter-arrival statistics for the input channel (PoC step 8).
+final class Cadence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: UInt64?
+    private var gaps: [Double] = []
+    private var lengths: [Int: Int] = [:]
+    private(set) var count = 0
+    func add(hostTime: UInt64, length: Int) {
+        lock.lock(); defer { lock.unlock() }
+        count += 1
+        lengths[length, default: 0] += 1
+        if let l = last { gaps.append(Double(hostTime &- l) / 1e6) }
+        last = hostTime
+    }
+    func summary() -> [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        guard !gaps.isEmpty else { return ["reports": count] }
+        let s = gaps.sorted()
+        return ["reports": count, "gapMsMin": s.first!, "gapMsMedian": s[s.count / 2],
+                "gapMsP95": s[Int(Double(s.count - 1) * 0.95)], "gapMsMax": s.last!,
+                "lengths": lengths.map { "\($0.key)B x\($0.value)" }.sorted()]
+    }
+}
+
+final class ScanState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen = Set<PeripheralID>()
+    private var started = false
+    func markStarted() -> Bool { lock.lock(); defer { lock.unlock() }; defer { started = true }; return !started }
+    func insert(_ id: PeripheralID) -> Bool { lock.lock(); defer { lock.unlock() }; return seen.insert(id).inserted }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return seen.count }
+}
+
+func runScan(_ args: [String]) async {
+    let seconds = Int(arg("--seconds", in: args) ?? "") ?? 20
+    let all = args.contains("--all")
+    let transport = CoreBluetoothTransport()
+    let classifier = AdvertisementClassifier()
+    let box = ScanState()
+    let deadline = ContinuousClock.now + .seconds(seconds)
+    let reader = Task {
+        for await e in transport.events {
+            switch e {
+            case .stateChanged(let s):
+                print("central state: \(s)")
+                if s == .poweredOn, box.markStarted() { transport.startScan(allowDuplicates: false) }
+            case .discovered(let id, let ad):
+                let cls = classifier.classify(ad)
+                guard all || cls != .nonCandidate else { continue }
+                let first = box.insert(id)
+                print("\(first ? "NEW " : "    ")\(id) rssi=\(ad.rssi) name=\(ad.localName ?? "-") class=\(cls) mfg=\(ad.manufacturerData.map(hex) ?? "-")")
+            default: break
+            }
+        }
+    }
+    try? await Task.sleep(until: deadline, clock: .continuous)
+    transport.stopScan(); reader.cancel()
+    print("scan finished: \(box.count) peripheral(s) shown")
+}
+
+func runConnect(_ args: [String]) async {
+    guard args.count >= 2, let uuid = UUID(uuidString: args[1]) else { print(usage); exit(2) }
+    let seconds = Int(arg("--seconds", in: args) ?? "") ?? 60
+    let plan = arg("--init", in: args) ?? "none"
+    let out = arg("--out", in: args) ?? "poc-evidence-\(Int(Date().timeIntervalSince1970)).jsonl"
+    let ev = Evidence(path: out)
+    let cadence = Cadence()
+    let id = PeripheralID(uuid)
+    let manager = BluetoothManager(transport: CoreBluetoothTransport())
+    ev.write("start", ["peripheral": id.description, "init": plan, "seconds": seconds, "evidenceFile": out])
+
+    let events = await manager.events()
+    let eventTask = Task { for await e in events { ev.write("event", ["e": "\(e)"]) } }
+    let inputTask = Task {
+        var shown = 0
+        for await n in manager.inputNotifications {
+            cadence.add(hostTime: n.hostTime, length: n.bytes.count)
+            if shown < 20 { shown += 1; ev.write("input", ["channel": n.channel, "len": n.bytes.count, "hex": hex(n.bytes)]) }
+        }
+    }
+    let responseTask = Task {
+        for await n in manager.responseNotifications {
+            ev.write("response", ["channel": n.channel, "len": n.bytes.count, "hex": hex(n.bytes)])
+        }
+    }
+
+    do {
+        try await manager.connect(to: id)
+    } catch {
+        ev.write("connect-failed", ["error": "\(error)"])
+        ev.write("log", ["connectionLog": await manager.connectionLog.map(\.message)])
+        exit(1)
+    }
+    if let p = await manager.profile {
+        for s in p.services {
+            for c in s.characteristics {
+                ev.write("gatt", ["service": s.uuid, "characteristic": c.uuid, "notify": c.canNotify,
+                                  "read": c.canRead, "writeNoResp": c.canWriteWithoutResponse, "write": c.canWrite])
+            }
+        }
+    }
+    ev.write("selected", ["input": "\(String(describing: await manager.inputChannel))",
+                          "writeCapacity": await manager.writeCapacity ?? -1])
+
+    func send(_ bytes: [UInt8]) async {
+        do { try await manager.writeCommand(Data(bytes)); ev.write("write", ["hex": hex(Data(bytes))]) }
+        catch { ev.write("write-failed", ["error": "\(error)"]) }
+    }
+    switch plan {
+    case "joycon2":
+        await send([0x0c, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00])
+        try? await Task.sleep(for: .milliseconds(500))
+        await send([0x0c, 0x91, 0x01, 0x04, 0x00, 0x04, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00])
+    case "pro":
+        await send([0x0c, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00])
+        try? await Task.sleep(for: .milliseconds(500))
+        await send([0x0c, 0x91, 0x01, 0x04, 0x00, 0x04, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00])
+    default: break
+    }
+    await manager.armInputWatchdog()
+    await manager.requestRSSI()
+    try? await Task.sleep(for: .seconds(seconds))
+    ev.write("cadence", cadence.summary())
+    await manager.disconnect()
+    ev.write("log", ["connectionLog": await manager.connectionLog.map(\.message)])
+    eventTask.cancel(); inputTask.cancel(); responseTask.cancel()
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+switch args.first {
+case "scan": await runScan(args)
+case "connect": await runConnect(args)
+default: print(usage); exit(2)
+}
