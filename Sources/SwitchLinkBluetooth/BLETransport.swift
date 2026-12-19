@@ -41,6 +41,8 @@ public protocol BLETransport: Sendable {
     func setNotify(_ id: PeripheralID, characteristic: String, enabled: Bool)
     func writeWithoutResponse(_ id: PeripheralID, characteristic: String, data: Data)
     func readRSSI(_ id: PeripheralID)
+    /// Re-reads the write-without-response capacity; the value read at connect time can predate the MTU exchange.
+    func refreshWriteCapacity(_ id: PeripheralID)
 }
 
 @inline(__always)

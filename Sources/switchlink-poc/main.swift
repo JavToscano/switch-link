@@ -9,8 +9,9 @@ let usage = """
 usage:
   switchlink-poc scan [--seconds N] [--all]
       Raw scan; prints every Nintendo-looking advertisement (manufacturer data as hex).
-  switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro] [--seconds N] [--out FILE]
+  switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro] [--seconds N] [--out FILE] [--log-all]
       Connect, record GATT table, subscribe, log input reports and cadence.
+      --log-all       : write EVERY input report (hex + host time ns) to the file, not only the first 20
       --init none     : subscribe only (default; tests "no init" claim of Switch2Bridge)
       --init joycon2  : feature select 0x0C mask 0xFF, enable after 500 ms (Joycon2forMac, PRO-001 §8.2 B1)
       --init pro      : feature select 0x0C mask 0x2F, enable (console trace, PRO-001 §8.1 steps 12 & 21)
@@ -32,13 +33,14 @@ final class Evidence: @unchecked Sendable {
             handle = FileHandle(forWritingAtPath: path)
         } else { handle = nil }
     }
-    func write(_ kind: String, _ fields: [String: Any] = [:]) {
+    func write(_ kind: String, _ fields: [String: Any] = [:], echo: Bool = true) {
         var o = fields
         o["t"] = ISO8601DateFormatter().string(from: Date())
         o["kind"] = kind
         guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return }
         lock.lock(); defer { lock.unlock() }
         handle?.write(d); handle?.write(Data("\n".utf8))
+        guard echo else { return }
         print("[\(kind)] \(fields.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " "))")
     }
 }
@@ -119,6 +121,7 @@ func runConnect(_ args: [String]) async {
     guard args.count >= 2, let uuid = UUID(uuidString: args[1]) else { print(usage); exit(2) }
     let seconds = Int(arg("--seconds", in: args) ?? "") ?? 60
     let plan = arg("--init", in: args) ?? "none"
+    let logAll = args.contains("--log-all")
     let out = arg("--out", in: args) ?? "poc-evidence-\(Int(Date().timeIntervalSince1970)).jsonl"
     let ev = Evidence(path: out)
     let cadence = Cadence()
@@ -132,7 +135,8 @@ func runConnect(_ args: [String]) async {
         var shown = 0
         for await n in manager.inputNotifications {
             cadence.add(hostTime: n.hostTime, length: n.bytes.count)
-            if shown < 20 { shown += 1; ev.write("input", ["channel": n.channel, "len": n.bytes.count, "hex": hex(n.bytes)]) }
+            if shown < 20 { shown += 1; ev.write("input", ["channel": n.channel, "len": n.bytes.count, "hex": hex(n.bytes), "ns": n.hostTime]) }
+            else if logAll { ev.write("input", ["len": n.bytes.count, "hex": hex(n.bytes), "ns": n.hostTime], echo: false) }
         }
     }
     let responseTask = Task {
@@ -176,6 +180,9 @@ func runConnect(_ args: [String]) async {
     }
     await manager.armInputWatchdog()
     await manager.requestRSSI()
+    try? await Task.sleep(for: .seconds(2))
+    await manager.refreshWriteCapacity()
+    ev.write("selected-later", ["writeCapacity": await manager.writeCapacity ?? -1])
     try? await Task.sleep(for: .seconds(seconds))
     ev.write("cadence", cadence.summary())
     await manager.disconnect()

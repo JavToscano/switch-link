@@ -93,6 +93,13 @@ public final class CoreBluetoothTransport: NSObject, BLETransport, @unchecked Se
         queue.async { [self] in resolve(id)?.readRSSI() }
     }
 
+    public func refreshWriteCapacity(_ id: PeripheralID) {
+        queue.async { [self] in
+            guard let p = resolve(id) else { return }
+            continuation.yield(.writeCapacity(id, withoutResponse: p.maximumWriteValueLength(for: .withoutResponse)))
+        }
+    }
+
     // MARK: Helpers (queue-confined)
 
     private func resolve(_ id: PeripheralID) -> CBPeripheral? {

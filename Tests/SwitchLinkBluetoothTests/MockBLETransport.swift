@@ -65,6 +65,7 @@ final class MockBLETransport: BLETransport, @unchecked Sendable {
         lock.lock(); _writes.append(data); lock.unlock()
     }
     func readRSSI(_ id: PeripheralID) { emit(.rssiRead(id, rssi: -55)) }
+    func refreshWriteCapacity(_ id: PeripheralID) { emit(.writeCapacity(id, withoutResponse: behaviour.writeCapacity)) }
 }
 
 /// Polls until `condition` holds; fails the test on timeout.

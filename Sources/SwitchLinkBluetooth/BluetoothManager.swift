@@ -147,6 +147,11 @@ public actor BluetoothManager {
         if let t = target, state == .transportReady { transport.readRSSI(t) }
     }
 
+    /// Re-read the system-reported write capacity (BLE-001 §9.2); the first value can predate the MTU exchange.
+    public func refreshWriteCapacity() {
+        if let t = target, state == .transportReady { transport.refreshWriteCapacity(t) }
+    }
+
     /// Starts the first-report and stall watchdogs (PDP-BT-07/08). Called by L4 once its
     /// initialization finishes: the controller may legitimately stay silent before that.
     public func armInputWatchdog() {
