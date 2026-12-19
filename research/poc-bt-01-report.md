@@ -38,3 +38,6 @@ Still open: GL/GR/C identification, discharge/charge battery capture, `--init pr
 - Both commands answered on response channel 1 with ACK 0x78; offset 0xB changed 0x30 -> 0x38 (IR-06 confirmed).
 - No motion data on `f9` (offsets 0xC..0x6F constant, length bytes 0). Hypothesis: IMU is on `fd2` (report 0x05) or needs another command. Next capture: `--init pro --extra fd2,f8 --log-all` (the harness now subscribes to extra input characteristics; unit tests: 45 pass).
 - A first `--init pro` attempt failed with SL-BT-004 (connect timeout) because the controller was not advertising; this validated the timeout path on hardware.
+
+## Run 5 — `--init pro --extra fd2,f8` (61 s, 2023 reports)
+`fd2` and `f8` subscribed successfully and stayed silent; only the two command responses (response channel 1) arrived besides `f9`. Still no IMU data anywhere. Remaining hypotheses for PoC-MO-01: (1) the full console order (PRO-001 §8.1) must run first (flash calibration reads, unknown commands 0x07/0x11/0x16, sample vibration, the `85 00` descriptor write at step 22), (2) IMU data lives on `...fde` / `...d3bd...` (unknown inputs), (3) another mask (SDL uses 0x23/0x27) or sub-command is needed. None of these writes beyond the permitted set has been tried yet.
