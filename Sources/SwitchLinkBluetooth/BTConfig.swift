@@ -25,5 +25,9 @@ public struct BTConfig: Sendable, Equatable {
     /// Accept manufacturer data with company ID 0x057E plus the Pro PID (BLE-001 §5.2, contradiction C1).
     public var acceptAlternateCompanyID = true
 
+    /// Additional notifiable characteristics to subscribe to (research captures, BLE-001 §8.2 'optional').
+    /// Their notifications are delivered on `responseNotifications` tagged with the characteristic UUID.
+    public var extraNotifications: [String] = []
+
     public init() {}
 }

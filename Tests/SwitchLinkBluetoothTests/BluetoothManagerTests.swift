@@ -254,3 +254,20 @@ struct BluetoothManagerTests {
         #expect(saw)
     }
 }
+
+struct ExtraNotificationTests {
+    @Test func extraCharacteristicsAreSubscribedAndRoutedAsResponses() async throws {
+        var cfg = fastConfig(); cfg.extraNotifications = [GATT.inputCommon]
+        let mock = MockBLETransport()
+        var b = mock.behaviour
+        b.profile.services[0].characteristics.append(GATTCharacteristic(uuid: GATT.inputCommon, canNotify: true))
+        mock.behaviour = b
+        let m = BluetoothManager(transport: mock, config: cfg)
+        mock.emit(.stateChanged(.poweredOn))
+        try await m.connect(to: device)
+        mock.emit(.valueUpdated(device, characteristic: GATT.inputCommon, value: Data([7]), hostTime: 5))
+        var it = m.responseNotifications.makeAsyncIterator()
+        let n = await it.next()
+        #expect(n?.channel == GATT.inputCommon)
+    }
+}

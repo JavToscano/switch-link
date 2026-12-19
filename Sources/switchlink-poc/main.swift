@@ -9,8 +9,9 @@ let usage = """
 usage:
   switchlink-poc scan [--seconds N] [--all]
       Raw scan; prints every Nintendo-looking advertisement (manufacturer data as hex).
-  switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro] [--seconds N] [--out FILE] [--log-all]
+  switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro] [--seconds N] [--out FILE] [--log-all] [--extra fd2,f8,fde,d3bd]
       Connect, record GATT table, subscribe, log input reports and cadence.
+      --extra LIST    : also subscribe to these input characteristics (fd2 = common report 0x05, f8, fde, d3bd); their data is logged as 'response' records with the channel UUID
       --log-all       : write EVERY input report (hex + host time ns) to the file, not only the first 20
       --init none     : subscribe only (default; tests "no init" claim of Switch2Bridge)
       --init joycon2  : feature select 0x0C mask 0xFF, enable after 500 ms (Joycon2forMac, PRO-001 §8.2 B1)
@@ -126,7 +127,11 @@ func runConnect(_ args: [String]) async {
     let ev = Evidence(path: out)
     let cadence = Cadence()
     let id = PeripheralID(uuid)
-    let manager = BluetoothManager(transport: CoreBluetoothTransport())
+    var cfg = BTConfig()
+    let names = ["fd2": GATT.inputCommon, "f8": GATT.inputF8, "fde": "AB7DE9BE-89FE-49AD-828F-118F09DF7FDE",
+                 "d3bd": "D3BD69D2-841C-4241-AB15-F86F406D2A80"]
+    cfg.extraNotifications = (arg("--extra", in: args) ?? "").split(separator: ",").compactMap { names[String($0)] }
+    let manager = BluetoothManager(transport: CoreBluetoothTransport(), config: cfg)
     ev.write("start", ["peripheral": id.description, "init": plan, "seconds": seconds, "evidenceFile": out])
 
     let events = await manager.events()
@@ -140,8 +145,10 @@ func runConnect(_ args: [String]) async {
         }
     }
     let responseTask = Task {
+        var count = 0
         for await n in manager.responseNotifications {
-            ev.write("response", ["channel": n.channel, "len": n.bytes.count, "hex": hex(n.bytes)])
+            count += 1
+            ev.write("response", ["channel": n.channel, "len": n.bytes.count, "hex": hex(n.bytes), "ns": n.hostTime], echo: count <= 10)
         }
     }
 

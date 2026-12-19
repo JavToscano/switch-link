@@ -33,3 +33,8 @@ Note on run 1: two harness processes (one started by the user, one by the agent 
 Two independent captures (1590 reports in 47.9 s and 2592 reports in 77.9 s). Details were folded into PRO-001 §18 (HW-04..HW-10): 112-byte reports at about 33 Hz, no counter gaps, all 18 button masks matching PRO-001 §9.2, stick packing confirmed, no IMU data without feature enable.
 
 Still open: GL/GR/C identification, discharge/charge battery capture, `--init pro` for IMU and responses (PoC-MO-01), `f8` vs `f9` comparison, reconnect/sleep behaviour, firmware version and GAP name, 1-hour soak.
+
+## Run 4 — `--init pro` (feature select 0x0C, mask 0x2F), 63.6 s, controller moved in the air
+- Both commands answered on response channel 1 with ACK 0x78; offset 0xB changed 0x30 -> 0x38 (IR-06 confirmed).
+- No motion data on `f9` (offsets 0xC..0x6F constant, length bytes 0). Hypothesis: IMU is on `fd2` (report 0x05) or needs another command. Next capture: `--init pro --extra fd2,f8 --log-all` (the harness now subscribes to extra input characteristics; unit tests: 45 pass).
+- A first `--init pro` attempt failed with SL-BT-004 (connect timeout) because the controller was not advertising; this validated the timeout path on hardware.

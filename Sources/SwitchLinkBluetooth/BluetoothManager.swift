@@ -330,8 +330,11 @@ public actor BluetoothManager {
         armPhaseTimer(config.subscriptionTimeout)
         // Responses before input, as in the documented order (BLE-001 §8.2).
         let responses = [GATT.responseOne, GATT.responseTwo].filter { p.characteristic($0)?.canNotify == true }
-        pendingSubscriptions = Set((responses + [ch.uuid]).map(GATT.normalize))
-        for u in responses + [ch.uuid] { transport.setNotify(id, characteristic: u, enabled: true) }
+        let extras = config.extraNotifications.map(GATT.normalize)
+            .filter { $0 != GATT.normalize(ch.uuid) && p.characteristic($0)?.canNotify == true && !responses.contains($0) }
+        let all = responses + [ch.uuid] + extras
+        pendingSubscriptions = Set(all.map(GATT.normalize))
+        for u in all { transport.setNotify(id, characteristic: u, enabled: true) }
     }
 
     private func becomeReady(_ id: PeripheralID) {
