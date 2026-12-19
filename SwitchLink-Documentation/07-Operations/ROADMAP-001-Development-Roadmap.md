@@ -103,11 +103,13 @@ Each phase lists objective, scope, tasks, dependencies, risks (RISK-001 IDs), de
 | Deliverables | PoC-BT-01 report; first captured fixtures; updates to PRO-001/BLE-001 evidence class; resolution notes for contradictions C1, C2, C7 where observable |
 | Acceptance criteria | Documented answer to every PoC-BT-01 question; if a question is not answered it is listed as open |
 | DoD | PoC report reviewed; no unverified fact promoted without evidence; flash-write/firmware commands not exercised (RISK-017) |
+| Progress | **Partly done.** Answered on one unit: connect via CoreBluetooth without SMP or prompt; full GATT table; input on `f9` without init; 112-byte reports at about 33 Hz; company ID 0x0553; buttons and sticks layout; feature-select ACK ([PRO-001](../03-Hardware-Protocol/PRO-001-Nintendo-Protocol-Specification.md) §18). **Open:** `f8` comparison, IMU location, firmware version, pairing/reconnect/sleep/soak behaviour, minimal vs full init. Scripted next session: `research/poc-bt-01-next-session.md` |
 
 ### P2 — Bluetooth Foundation
 
 | Item | Content |
 |---|---|
+| Progress | Implemented in `Sources/SwitchLinkBluetooth` (actor over a transport seam, mock transport, 45 tests passing); not yet validated beyond the PoC runs on one controller |
 | Objective | Production connectivity layer L3 |
 | Scope | FR-BT-001..012; DBL-BLE double; Bluetooth diagnostics |
 | Tasks | Scanner; identity validation; connection manager with timeout; GATT discovery by UUID; notification manager; disconnect handling; reconnection manager; RSSI; multi-device list; connection event log; error codes SL-BT-* |

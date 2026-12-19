@@ -41,3 +41,18 @@ Still open: GL/GR/C identification, discharge/charge battery capture, `--init pr
 
 ## Run 5 — `--init pro --extra fd2,f8` (about 63 s, 2108 reports)
 `fd2` and `f8` subscribed successfully and stayed silent; only the two command responses (response channel 1) arrived besides `f9`. Still no IMU data anywhere. Remaining hypotheses for PoC-MO-01: (1) the full console order (PRO-001 §8.1) must run first (flash calibration reads, unknown commands 0x07/0x11/0x16, sample vibration, the `85 00` descriptor write at step 22), (2) IMU data lives on `...fde` / `...d3bd...` (unknown inputs), (3) another mask (SDL uses 0x23/0x27) or sub-command is needed. None of these writes beyond the permitted set has been tried yet.
+
+## PoC-BT-01 question checklist (state after run 5)
+| Question | Answer |
+|---|---|
+| Connect via CoreBluetooth without SMP pairing? | Yes, no prompt (one unit) |
+| Discover GATT table? | Yes, 14 + 3 characteristics |
+| Subscribe and receive input without init? | Yes, on `f9` |
+| Report rate | About 33 Hz, median 30.0 ms, P95 about 31 ms |
+| f8 or f9? | `f9` carries data; `f8` and `fd2` are silent. A forced comparison on a unit that streams `f8` is not possible here |
+| Company ID 0x0553 vs 0x057E | 0x0553 (advertisement `53 05`) |
+| Run init and observe | Feature select accepted, ACK 0x78, byte 0xB 0x30 -> 0x38 |
+| Minimal vs full init | Minimal (none) is enough for buttons and sticks; full console sequence not tried |
+| Pairing behaviour / system prompts | None observed; bonding persistence not tested |
+| Firmware version | Not read |
+| Soak, sleep/wake, reconnect | Not tested |
