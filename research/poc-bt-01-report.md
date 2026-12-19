@@ -28,3 +28,8 @@ Note on run 1: two harness processes (one started by the user, one by the agent 
 - Pairing behaviour with a console-paired controller, reconnect after power cycle, sleep/wake, 1-hour soak (steps 3, 10, 12).
 - Firmware version, GAP device name (step 11), init variants `joycon2` and `pro` (step 9; not needed for input on this unit).
 - RISK-003 (CoreBluetooth cannot reach the controller) is not materialized for this unit.
+
+## Run 2 and 3 — full capture with `--log-all` (init none)
+Two independent captures (1590 reports in 47.9 s and 2592 reports in 77.9 s). Details were folded into PRO-001 §18 (HW-04..HW-10): 112-byte reports at about 33 Hz, no counter gaps, all 18 button masks matching PRO-001 §9.2, stick packing confirmed, no IMU data without feature enable.
+
+Still open: GL/GR/C identification, discharge/charge battery capture, `--init pro` for IMU and responses (PoC-MO-01), `f8` vs `f9` comparison, reconnect/sleep behaviour, firmware version and GAP name, 1-hour soak.

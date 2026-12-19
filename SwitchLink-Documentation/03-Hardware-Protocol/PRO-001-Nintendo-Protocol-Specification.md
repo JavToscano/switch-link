@@ -617,6 +617,25 @@ Test cases follow the TC-PR-nnn rule ([TST-001](../06-Engineering/TST-001-Testin
 
 ---
 
+## 18. PoC-BT-01 Hardware Observations (class C1, single unit)
+
+Source: `switchlink-poc` runs on one Switch 2 Pro Controller (firmware version not yet read), CoreBluetooth on macOS, input characteristic `...f9`, **no initialization command sent**. Raw findings and method: `research/poc-bt-01-report.md`. Class C1 here means "observed on this unit"; promotion of the tables above to C1 for other units/firmware needs more units. Button order below was matched to a scripted press sequence, not to a labelled recording, but all 18 matches agree with the documented masks, which is the strength of the evidence.
+
+| ID | Observation | Compared with | Result |
+|---|---|---|---|
+| HW-01 | Advertisement manufacturer data is 26 bytes, constant: `53 05 01 00 03 7e 05 69 20 00 01 00 00 00 00 00 00 00 0f 00 00 00 00 00 00 00`; company ID bytes `53 05` = 0x0553, VID 0x057E at bytes 5-6, PID 0x2069 at bytes 7-8; no local name in the advertisement | §4, Contradiction C1 | Confirms 0x0553 as the company ID CoreBluetooth reports on this unit; offsets of VID/PID confirmed |
+| HW-02 | Connection and full GATT discovery succeed without a pairing prompt or disconnect; both `...f8` and `...f9` exist; the 14 + 3 characteristics and their properties match §5.2 | §5, §7 | Confirmed for this unit |
+| HW-03 | With zero commands written, `...f9` notifies immediately | §8, SEC-P-03 | Input streaming without initialization or pairing works on this unit |
+| HW-04 | `...f9` notifications are 112 bytes (constant over about 5000 reports) | §9.1 (63 assumed for `...f8`) | Parser for `...f9` must expect 112 bytes; `...f8` length not yet measured |
+| HW-05 | Cadence about 33.2 reports/s: median 30.0 ms between reports, P95 30.5-30.9 ms, P99 about 32 ms, max 60-120 ms | PERF-001 | Input rate is about 33 Hz, which bounds latency for NFR-004/005 |
+| HW-06 | Counter at offset 0 increments by 1 with no gaps across 1590 and 2592 consecutive reports at close range | IR-01 | Confirmed |
+| HW-07 | Button bits at offsets 0x2..0x4: all 18 controls A B X Y L R ZL ZR Plus Minus Home Capture L3 R3 and the four D-pad directions toggled exactly the masks in §9.2; reproduced in two independent captures. Byte 0x4 bit 0x08 (documented GL) also appeared once | §9.2 | Confirmed; GL not yet confirmed because the pressed control was not recorded |
+| HW-08 | Sticks: left packed at offset 0x5, right at 0x8, 12-bit as in STK-01; observed ranges roughly 350..3780 (left x), 550..3770 (left y), 400..3780 (right) at the extremes; rest values near (2030, 2250) left and (2215, 2065) right | §9.3 | Packing and assignment confirmed; the rest position is not 2048, so calibration is required (FR-IN-004) |
+| HW-09 | Offset 0x1 held 0x17 in one session and 0x1b in another, constant within each | IR-02 | Consistent with bits 0-1 set and level nibble 5 then 6; whether the controller was charging is not recorded; discharge capture pending |
+| HW-10 | Without feature enable, bytes from offset 0xB onward stay constant (`0x30` at 0xB, zeros elsewhere); no IMU data | IR-06..IR-10 | Motion needs the feature-select commands (PoC-MO-01) |
+
+Contradictions affected: C1 (company ID) resolved for this unit as 0x0553.
+
 ## Sources
 
 | # | Source | URL |
