@@ -185,6 +185,7 @@ Each phase lists objective, scope, tasks, dependencies, risks (RISK-001 IDs), de
 | Risks | RISK-004, RISK-005, RISK-007, RISK-008, RISK-009, RISK-011, RISK-021 |
 | Deliverables | L8 per HID-001; ADR-006/007/010 status updated; first compatibility results |
 | Acceptance criteria | TC-VH-001..012 pass or documented limitation; TC-AC-09..11, TC-AC-14 |
+| Progress | **Partly implemented, blocked on the entitlement.** `SwitchLinkHID`: descriptor, report packing, lifecycle manager (neutral first, coalescing, grace, sleep/wake, re-creation), backend seam, CoreHID backend, 26 tests with a fake backend; the app has the toggle and honest states. PoC-VH-01 V0 fails on the development Mac without the entitlement (HID-001 VH-R1). Not done: V1 to V12 (consumer tests), output reports/rumble pass-through, DriverKit alternative, identity decision (P1 neutral placeholder VID/PID 0). Next external step: Apple Capability Request or a SIP/AMFI test bench (decision pending) |
 | DoD | Common DoD; if no virtual-device path is available the phase closes as "documented limitation" and the release stays pre-Stable |
 
 ### P8 — Dashboard and Profiles

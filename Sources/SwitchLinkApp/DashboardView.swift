@@ -161,16 +161,45 @@ private struct ControllerCard: View {
 }
 
 private struct VirtualControllerCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var confirmOff = false
+
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Not available yet", systemImage: "minus.circle")
-                Text("The virtual controller needs the macOS virtual HID entitlement and a verified mechanism (ADR-006 / PoC-VH-01). Input monitoring and the Input Tester work without it.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Toggle("Enable virtual controller", isOn: .constant(false)).disabled(true)
+                Label(status.0, systemImage: status.1).fontWeight(.semibold)
+                Text(status.2).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle("Enable virtual controller", isOn: Binding(
+                    get: { model.virtualWanted },
+                    set: { on in if !on, model.virtualState == .active { confirmOff = true } else { model.setVirtualController(on) } }))
+                if case .blocked(.entitlementMissing) = model.virtualState {
+                    Text("Compatibility: apps that read the controller through the GameController framework only may not see it even once it works (SL-VH-008).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } label: { Label("Virtual controller", systemImage: "rectangle.on.rectangle") }
+        .confirmationDialog("Turn the virtual controller off?", isPresented: $confirmOff, titleVisibility: .visible) {
+            Button("Turn Off", role: .destructive) { model.setVirtualController(false) }
+        } message: { Text("A game that is using it will lose the controller.") }
+    }
+
+    private var status: (String, String, String) {
+        switch model.virtualState {
+        case .absent:
+            return model.virtualWanted
+                ? ("Waiting", "clock", "It starts as soon as the controller is ready.")
+                : ("Off", "minus.circle", "Turn it on to present your controller to games as a standard gamepad.")
+        case .blocked(let e) where e == .entitlementMissing:
+            return ("Setup required (SL-VH-002)", "lock.trianglebadge.exclamationmark",
+                    "macOS only lets apps create a virtual controller when the build carries Apple's virtual HID entitlement, which this development build does not have. Everything else works. See HID-001 §12 for how to obtain it.")
+        case .blocked(let e): return ("Unavailable (\(e.code))", "exclamationmark.triangle", e.summary)
+        case .preparing: return ("Starting…", "hourglass", "Creating the virtual controller.")
+        case .active: return ("Active", "checkmark.circle.fill", "Games see “SwitchLink Virtual Gamepad”. Visible to: not yet verified with any game (PoC-VH-01).")
+        case .neutralized: return ("Controller lost", "antenna.radiowaves.left.and.right.slash", "Held neutral for a few seconds in case the controller reconnects.")
+        case .suspended: return ("Sleeping", "moon.zzz", "Paused while the Mac sleeps.")
+        case .failed(let e): return ("Error (\(e.code))", "xmark.octagon", e.summary)
+        }
     }
 }
 

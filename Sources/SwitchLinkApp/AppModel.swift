@@ -4,6 +4,7 @@ import SwiftUI
 import SwitchLinkBluetooth
 import SwitchLinkProtocol
 import SwitchLinkInput
+import SwitchLinkHID
 
 enum AppSection: String, CaseIterable, Identifiable {
     case dashboard = "Dashboard"
@@ -93,6 +94,13 @@ final class AppModel {
 
     // Diagnostics
     var log: [LogLine] = []
+
+    // Virtual controller (HID-001). Created only while a controller is ready; blocked, not fatal, when
+    // the restricted entitlement is missing (PO-02).
+    let virtualManager = VirtualHIDManager(backend: CoreHIDBackend())
+    private(set) var virtualState: VirtualDeviceState = .absent
+    var virtualWanted = false
+    private var virtualFeed: AsyncStream<NormalizedInputState>.Continuation?
     /// Calibration stored in the controller, read at connect (left, right); nil until read.
     private(set) var factoryCalibration: [StickCalibration]?
 
@@ -191,7 +199,43 @@ final class AppModel {
         guard !launched else { return }
         launched = true
         applyActiveProfile()
+        startVirtualPipeline()
         if settings.autoConnectLast, settings.lastControllerID != nil, settings.onboardingDone { startScan() }
+    }
+
+    /// One task feeds the manager in order with the newest state only (HID-001 §10.3 items 1 and 3), and one
+    /// mirrors the lifecycle state for the UI.
+    private func startVirtualPipeline() {
+        let (stream, feed) = AsyncStream<NormalizedInputState>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        virtualFeed = feed
+        let manager = virtualManager
+        Task { for await s in stream { await manager.publish(s) } }
+        Task { [weak self] in
+            for await st in await manager.stateStream() {
+                guard let self else { return }
+                self.virtualState = st
+                if case .blocked(let e) = st { self.note(e.description, error: true, subsystem: "VH") }
+                else if case .failed(let e) = st { self.note(e.description, error: true, subsystem: "VH") }
+                else if st != .absent { self.note("virtual controller: \(st)", subsystem: "VH") }
+            }
+        }
+    }
+
+    /// User toggle. The device exists only while a controller is ready (HID-001 §2.1 rule 3).
+    func setVirtualController(_ on: Bool) {
+        virtualWanted = on
+        Task {
+            if on { if isConnected { await virtualManager.enable() } else { note("virtual controller will start when a controller is ready", subsystem: "VH") } }
+            else { await virtualManager.disable() }
+        }
+    }
+
+    private func controllerBecameReady() {
+        guard virtualWanted else { return }
+        Task {
+            if await virtualManager.state == .neutralized { await virtualManager.linkRestored() }
+            else { await virtualManager.enable() }
+        }
     }
 
     func applyActiveProfile() {
@@ -277,6 +321,7 @@ final class AppModel {
                     protocolState = await engine.state
                     connectedAt = Date()
                     await readFactoryCalibration(using: engine)
+                    controllerBecameReady()
                     note("protocol ready: \(r.steps.joined(separator: ", "))")
                 } catch {
                     protocolState = await engine.state
@@ -288,6 +333,7 @@ final class AppModel {
             connectedID = nil; factoryCalibration = nil; connectedAt = nil; snapshot = nil; frozen = nil; frozenInput = nil; paused = false; rssi = nil
             input = inputEngine.neutral(); wizard = nil
             protocolState = .idle
+            if virtualWanted { Task { if expected { await virtualManager.disable() } else { await virtualManager.linkLost() } } }
             if !expected { errorMessage = "The controller disconnected." }
         case .rssi(_, let v):
             rssi = v
@@ -306,6 +352,7 @@ final class AppModel {
         if wizard != nil { feedWizard(s) }
         let (state, events) = inputEngine.process(s)
         input = state
+        virtualFeed?.yield(state)
         for e in events {
             switch e {
             case .buttonPressed(let b): logButton("\(b.name) pressed")

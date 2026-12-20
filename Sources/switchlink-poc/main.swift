@@ -1,6 +1,8 @@
 import Foundation
 import SwitchLinkBluetooth
 import SwitchLinkProtocol
+import SwitchLinkInput
+import SwitchLinkHID
 
 // PoC-BT-01 harness (ROADMAP-001 P1, BLE-001 §15). Throwaway-quality evidence recorder.
 // It performs only passive scanning/connection/notification plus the feature-select commands
@@ -12,6 +14,7 @@ usage:
       Raw scan; prints every Nintendo-looking advertisement (manufacturer data as hex).
   switchlink-poc engine <peripheral-uuid> [--mask HEX] [--no-probe] [--seconds N]   (P3: ProtocolEngine over the real controller; prints init report, 1 snapshot/s and statistics)
   switchlink-poc stage-a <peripheral-uuid> [--seconds N] [--out FILE]   (PoC-MO-01 stage A, approved by the owner: read-only flash reads, battery, LED, click sample, feature select in console order; then watches f9 for motion)
+  switchlink-poc virtual-device [--seconds N] [--force]   (PoC-VH-01 steps 1-4: creates a CoreHID virtual gamepad and drives it with a synthetic pattern; needs no controller. Without the restricted entitlement it stops at the availability check unless --force tries the creation anyway)
   switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro|mask] [--mask HEX] [--seconds N] [--out FILE] [--log-all] [--extra fd2,f8,fde,d3bd]
       Connect, record GATT table, subscribe, log input reports and cadence.
       --extra LIST    : also subscribe to these input characteristics (fd2 = common report 0x05, f8, fde, d3bd); their data is logged as 'response' records with the channel UUID
@@ -304,11 +307,50 @@ func runStageA(_ args: [String]) async {
     print("evidence written to \(out)")
 }
 
+/// PoC-VH-01 (HID-001 §14.1) V0 to V3 with a synthetic input generator: no controller needed.
+func runVirtualDevice(_ args: [String]) async {
+    let seconds = Int(arg("--seconds", in: args) ?? "") ?? 20
+    let force = args.contains("--force")
+    let backend = CoreHIDBackend()
+    let a = await backend.availability()
+    print("[V0] os supported=\(a.osSupported) entitlement present=\(a.entitlementPresent.map(String.init(describing:)) ?? "unknown") backend=\(a.backend)")
+    print("[V0] descriptor \(GamepadLayout.descriptor.count) bytes, report \(GamepadLayout.reportLength) bytes, \(GamepadLayout.buttonCount) buttons + hat + 4 axes")
+    if a.entitlementPresent == false && !force {
+        print("[V0] blocked: \(VirtualHIDError.entitlementMissing). Use --force to attempt the creation anyway (expected to fail without the entitlement).")
+        exit(3)
+    }
+    do { try await backend.create(descriptor: GamepadLayout.descriptor, identity: VirtualDeviceIdentity()); print("[V0] created") }
+    catch { print("[V0] FAILED: \(error)"); exit(4) }
+    do { try await backend.activate(); print("[V1] activated") } catch { print("[V1] FAILED: \(error)"); exit(5) }
+    do { try await backend.dispatch(GamepadLayout.neutralReport, timestamp: 0); print("[V3] neutral report dispatched") }
+    catch { print("[V3] FAILED: \(error)"); exit(6) }
+    print("[run] driving a synthetic pattern for \(seconds) s: buttons cycle, sticks circle, hat rotates. Look for 'SwitchLink Virtual Gamepad' in a HID tester or the Game Controllers pane.")
+    let hats: [Hat] = [.n, .ne, .e, .se, .s, .sw, .w, .nw]
+    let start = Date()
+    var tick = 0
+    var failures = 0
+    while Date().timeIntervalSince(start) < Double(seconds) {
+        let t = Date().timeIntervalSince(start)
+        var s = NormalizedInputState.neutral
+        s.buttons = ButtonSet(GamepadLayout.buttonOrder[Int(t * 2) % GamepadLayout.buttonCount])
+        s.hat = hats[Int(t) % hats.count]
+        s.leftStick = Vec2(Float(cos(t * 2)), Float(sin(t * 2)))
+        s.rightStick = Vec2(Float(sin(t)), Float(cos(t)) * 0.5)
+        do { try await backend.dispatch(GamepadLayout.report(for: s), timestamp: 0) } catch { failures += 1 }
+        tick += 1
+        try? await Task.sleep(for: .milliseconds(16))
+    }
+    try? await backend.dispatch(GamepadLayout.neutralReport, timestamp: 0)
+    await backend.invalidate()
+    print("[done] \(tick) reports, \(failures) dispatch failures; device released")
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "scan": await runScan(args)
 case "connect": await runConnect(args)
 case "engine": await runEngine(args)
 case "stage-a": await runStageA(args)
+case "virtual-device": await runVirtualDevice(args)
 default: print(usage); exit(2)
 }

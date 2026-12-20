@@ -27,7 +27,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                LabeledContent("Virtual controller") { Text("Not available yet") }
+                LabeledContent("Virtual controller") { Text(virtualStatus) }
                 Button("Show Setup Guide…") { model.settings.onboardingDone = false }
             }
             Section("Privacy & Data") {
@@ -45,6 +45,15 @@ struct SettingsView: View {
         .confirmationDialog("Reset all SwitchLink data?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset Everything", role: .destructive) { model.resetAllData() }
         } message: { Text("Profiles, calibration and settings are deleted. This cannot be undone.") }
+    }
+
+    private var virtualStatus: String {
+        switch model.virtualState {
+        case .blocked(.entitlementMissing): "Not granted: this build lacks the virtual HID entitlement (SL-VH-002)"
+        case .blocked(let e), .failed(let e): e.description
+        case .active: "Active"
+        default: "Not started"
+        }
     }
 
     private var bluetoothStatus: String {

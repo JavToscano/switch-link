@@ -591,6 +591,14 @@ Pass/fail:
 
 Deliverables: results table per consumer, tested macOS build numbers, latency numbers, decision recommendation for ADR-006/007, updated risk entries.
 
+#### 14.1.1 Results so far (class C1, one machine, no controller involved)
+
+| ID | Date | Result |
+|---|---|---|
+| VH-R1 | 2026-12-20 | `swift run switchlink-poc virtual-device --force` on the development Mac (SIP enabled, macOS 15 or later, unsigned SwiftPM executable): the process has **no** `com.apple.developer.hid.virtual.device` entitlement (read from its own signature) and `HIDVirtualDevice(properties:)` returned nil, so V0 fails; reported as SL-VH-002. The descriptor (80 bytes, 12-byte report) was accepted by the type system but never reached the OS, so V1 to V12 are untested. This confirms PF-07 in practice: without the entitlement, or a relaxed SIP/AMFI test bench, the virtual device cannot be created. |
+
+Implementation status (P7, commit after `0737b2b`): `Sources/SwitchLinkHID` contains the descriptor and report packing generated from one layout (17 buttons, hat, four signed 16-bit axes, no report ID, Y negated to the HID convention), the lifecycle manager with neutral-first publishing, coalescing, grace period, sleep/wake verification and re-creation, the backend seam and the CoreHID backend. The app shows the state, and a blocked state is not fatal (PO-02). Everything except the real CoreHID calls is covered by tests with a fake backend; what a consumer (SDL, Steam, emulators) does with the device remains PoC-VH-01 work and needs the entitlement.
+
 ### 14.2 PoC-VH-02: GameController visibility
 
 Objective: determine whether GCController-based apps see the virtual device and document what happens (expected: not visible per PF-11).

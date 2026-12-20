@@ -46,6 +46,16 @@ struct DiagnosticsView: View {
         var word: String { switch self { case .ok: "OK"; case .warn: "degraded"; case .bad: "failed"; case .off: "not available" } }
     }
 
+    private var vhLevel: Level {
+        switch model.virtualState {
+        case .active: .ok
+        case .neutralized, .suspended, .preparing: .warn
+        case .failed: .bad
+        case .blocked: .off
+        case .absent: .off
+        }
+    }
+
     private var healthRows: [(String, String, Level, String)] {
         let bt: Level = model.centralState == .poweredOn ? .ok : (model.centralState == .unknown ? .off : .bad)
         let pr: Level
@@ -63,7 +73,7 @@ struct DiagnosticsView: View {
             ("IN", "Input", inp, model.isConnected ? String(format: "%.0f Hz, %d lost", model.reportRate, st.lostReports) : "no controller"),
             ("MO", "Motion", .off, "no motion data observed yet (PoC-MO-01)"),
             ("HA", "Haptics", .off, "not implemented (PoC-HA-01)"),
-            ("VH", "Virtual controller", .off, "needs entitlement and ADR-006 (PoC-VH-01)"),
+            ("VH", "Virtual controller", vhLevel, "\(model.virtualState)"),
         ]
     }
 
