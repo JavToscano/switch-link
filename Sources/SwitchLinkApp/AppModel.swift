@@ -34,7 +34,17 @@ struct LogLine: Identifiable {
     let date = Date()
     let text: String
     var isError = false
+    var subsystem = "UI"
+
+    /// SL-XX-nnn codes name their subsystem (API-001); other lines carry the one that logged them.
+    var code: String? {
+        guard let r = text.range(of: #"SL-[A-Z]{2}-\d{3}"#, options: .regularExpression) else { return nil }
+        return String(text[r])
+    }
 }
+
+/// Bounded raw-report trace (UI-001 §5.8, SEC-001): off by default, limited in time and size.
+struct TraceRecord { let hostTime: UInt64; let counter: UInt8; let hex: String }
 
 /// Application coordinator facade for the first UI (UI-001 UA-01, UA-03). Owns the L3 and L4 stack
 /// and publishes view state; views never touch `BluetoothManager` or `ProtocolEngine` directly.
@@ -83,6 +93,49 @@ final class AppModel {
 
     // Diagnostics
     var log: [LogLine] = []
+
+    // Trace capture
+    static let traceMaxRecords = 6000      // about 3 minutes at 33 Hz
+    var tracing = false
+    var traceStart: Date?
+    private(set) var trace: [TraceRecord] = []
+    var traceCount: Int { trace.count }
+
+    func startTrace() {
+        trace = []; traceStart = Date(); tracing = true
+        note("raw trace started (limit \(Self.traceMaxRecords) reports)", subsystem: "SY")
+    }
+
+    func stopTrace() {
+        guard tracing else { return }
+        tracing = false
+        note("raw trace stopped, \(trace.count) reports", subsystem: "SY")
+    }
+
+    func clearLog() { log = [] }
+
+    /// Redacted export (SL-SY-012): identifiers are removed from text; raw traces only when asked.
+    func exportText(includeTrace: Bool) -> String {
+        var out = ["SwitchLink diagnostics export", "generated \(ISO8601DateFormatter().string(from: Date()))",
+                   "bluetooth \(centralState)  connection \(connection.description)  protocol \(protocolState)",
+                   "reports parsed \(stats.reportsParsed), lost \(stats.lostReports), duplicates \(stats.duplicateReports), invalid \(stats.invalidReports), unsupported \(stats.unsupportedReports), timeouts \(stats.commandTimeouts)",
+                   "reconnects \(reconnectCount)", "", "LOG (oldest first)"]
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"
+        for l in log.reversed() { out.append("\(f.string(from: l.date)) \(l.subsystem) \(l.isError ? "ERR " : "info") \(Self.redact(l.text))") }
+        if includeTrace {
+            out += ["", "RAW TRACE (hostTime counter hex); may contain input data, review before sharing"]
+            out += trace.map { "\($0.hostTime) \($0.counter) \($0.hex)" }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    /// Removes UUIDs (peripheral identifiers) and anything that looks like a MAC address.
+    nonisolated static func redact(_ text: String) -> String {
+        var t = text
+        t = t.replacingOccurrences(of: #"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"#, with: "<id>", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}"#, with: "<addr>", options: .regularExpression)
+        return t
+    }
 
     /// Firmware is not queried by the app yet (command 0x10 untested on hardware).
     var firmwareText: String { "not queried" }
@@ -242,6 +295,10 @@ final class AppModel {
 
     private func receive(_ s: ControllerSnapshot) {
         snapshot = s
+        if tracing {
+            if trace.count >= Self.traceMaxRecords { stopTrace() }
+            else { trace.append(TraceRecord(hostTime: s.hostTime, counter: s.counter, hex: s.raw.map { String(format: "%02x", $0) }.joined())) }
+        }
         if wizard != nil { feedWizard(s) }
         let (state, events) = inputEngine.process(s)
         input = state
@@ -348,8 +405,10 @@ final class AppModel {
         note("loaded saved calibration")
     }
 
-    private func note(_ text: String, error: Bool = false) {
-        log.insert(LogLine(text: text, isError: error), at: 0)
+    private func note(_ text: String, error: Bool = false, subsystem: String? = nil) {
+        var line = LogLine(text: text, isError: error)
+        line.subsystem = subsystem ?? line.code.map { String($0.dropFirst(3).prefix(2)) } ?? "UI"
+        log.insert(line, at: 0)
         if log.count > 300 { log.removeLast(log.count - 300) }
     }
 
