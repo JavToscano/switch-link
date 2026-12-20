@@ -179,3 +179,48 @@ struct ProtocolErrorTests {
         #expect(ProtocolError.allCases.count == 14)
     }
 }
+
+/// Real response data captured from the controller in PoC-MO-01 stage A (PRO-001 HW-23, HW-24).
+struct FactoryCalibrationTests {
+    static func bytes(_ s: String) -> Data { Data(s.split(separator: " ").map { UInt8($0, radix: 16)! }) }
+
+    static let blockA = bytes("40 00 00 00 80 30 01 00 01 ad d9 9a 55 56 65 a0 00 0a a0 00 0a e2 20 0e e2 20 0e 9a ad d9 9a ad d9 0a a5 50 0a a5 50 2f f6 62 2f f6 62 0a ff ff db 17 8a 8e 56 5e 3a 56 65 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff")
+    static let blockB = bytes("40 00 00 00 c0 30 01 00 01 ad d9 9a 55 56 65 a0 00 0a a0 00 0a e2 20 0e e2 20 0e 9a ad d9 9a ad d9 0a a5 50 0a a5 50 2f f6 62 2f f6 62 0a ff ff 83 c8 82 0e b6 62 13 66 63 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff")
+
+    func frame(_ data: Data) -> ProtocolFrame {
+        ProtocolFrame(commandID: 0x02, subcommandID: 0x04, transport: 1, unknownByte4: 0x10, ack: 0x78, data: data)
+    }
+
+    @Test func capturedBlocksDecodeToTheValuesRecordedInHW24() throws {
+        let a = try FlashReadResponse(frame: frame(Self.blockA), expecting: .factoryCalibrationA)
+        let b = try FlashReadResponse(frame: frame(Self.blockB), expecting: .factoryCalibrationB)
+        #expect(a.bytes.count == 0x40 && b.bytes.count == 0x40)
+        let cal = try FactoryStickCalibration.parse(leftPayload: a.bytes, rightPayload: b.bytes)
+        #expect(cal.left == StickCalibrationBlock(neutralX: 2011, neutralY: 2209, travelPosX: 1678, travelPosY: 1509, travelNegX: 1594, travelNegY: 1621))
+        #expect(cal.right == StickCalibrationBlock(neutralX: 2179, neutralY: 2092, travelPosX: 1550, travelPosY: 1579, travelNegX: 1555, travelNegY: 1590))
+    }
+
+    @Test func twelveBitPairPacking() {
+        // x = 0x7DB, y = 0x8A1 from `db 17 8a`
+        let b = StickCalibrationBlock(bytes: [0xdb, 0x17, 0x8a, 0, 0, 0, 0, 0, 0])
+        #expect(b?.neutralX == 0x7DB && b?.neutralY == 0x8A1)
+        #expect(StickCalibrationBlock(bytes: [1, 2, 3]) == nil)
+    }
+
+    @Test func erasedOrZeroBlocksAreRejected() throws {
+        let erased = Data(repeating: 0xFF, count: 0x40)
+        let zero = Data(repeating: 0x00, count: 0x40)
+        let good = try FlashReadResponse(frame: frame(Self.blockA), expecting: .factoryCalibrationA).bytes
+        #expect(throws: ProtocolError.calibrationInvalid) { try FactoryStickCalibration.parse(leftPayload: erased, rightPayload: good) }
+        #expect(throws: ProtocolError.calibrationInvalid) { try FactoryStickCalibration.parse(leftPayload: good, rightPayload: zero) }
+        #expect(throws: ProtocolError.calibrationInvalid) { try FactoryStickCalibration.parse(leftPayload: Data(count: 10), rightPayload: good) }
+    }
+
+    @Test func wrongAddressLengthOrTruncationIsNotTrusted() {
+        #expect(throws: ProtocolError.deviceRejected) { try FlashReadResponse(frame: frame(Self.blockB), expecting: .factoryCalibrationA) }
+        #expect(throws: ProtocolError.malformedResponse) { try FlashReadResponse(frame: frame(Data(Self.blockA.prefix(20))), expecting: .factoryCalibrationA) }
+        #expect(throws: ProtocolError.malformedResponse) { try FlashReadResponse(frame: frame(Data([0x40, 0, 0])), expecting: .factoryCalibrationA) }
+        let other = ProtocolFrame(commandID: 0x0B, subcommandID: 0x03, transport: 1, unknownByte4: 0x10, ack: 0x78, data: Self.blockA)
+        #expect(throws: ProtocolError.malformedResponse) { try FlashReadResponse(frame: other, expecting: .factoryCalibrationA) }
+    }
+}

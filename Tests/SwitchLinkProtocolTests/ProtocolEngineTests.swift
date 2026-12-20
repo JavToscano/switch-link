@@ -51,6 +51,23 @@ struct ProtocolEngineTests {
         #expect(await e.firmware?.controllerType == 2)
     }
 
+    @Test func factoryCalibrationIsReadWithTwoReadOnlyFlashReads() async throws {
+        var cfg = fastConfig(); cfg.probeFirmware = false
+        let link = FakeLink(); let feeder = link.startFeeding(); defer { feeder.cancel() }
+        link.respond = { req in
+            let header = Array(Fixture.response(for: req).prefix(8))
+            // block A at 0x13080, block B at 0x130C0 (real captures)
+            let body = req[12] == 0x80 ? FactoryCalibrationTests.blockA : FactoryCalibrationTests.blockB
+            return [Data(header) + body]
+        }
+        let e = ProtocolEngine(link: link, config: cfg)
+        _ = try await e.initialize(plan: .inputOnly)
+        let cal = try await e.readFactoryCalibration()
+        #expect(cal.left.neutralX == 2011 && cal.right.neutralX == 2179)
+        let hex = link.writes.map { $0.map { String(format: "%02x", $0) }.joined(separator: " ") }
+        #expect(hex == ["02 91 01 04 00 08 00 00 40 7e 00 00 80 30 01 00", "02 91 01 04 00 08 00 00 40 7e 00 00 c0 30 01 00"])
+    }
+
     @Test func silentFirmwareProbeDegradesInsteadOfFailing() async throws {
         let link = FakeLink(); let feeder = link.startFeeding(); defer { feeder.cancel() }
         link.respond = { _ in [] }

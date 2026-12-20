@@ -93,6 +93,8 @@ final class AppModel {
 
     // Diagnostics
     var log: [LogLine] = []
+    /// Calibration stored in the controller, read at connect (left, right); nil until read.
+    private(set) var factoryCalibration: [StickCalibration]?
 
     // Trace capture
     static let traceMaxRecords = 6000      // about 3 minutes at 33 Hz
@@ -263,6 +265,7 @@ final class AppModel {
         case .transportReady(let id, _, let channel):
             connectedID = id
             settings.lastControllerID = id.description
+            updateConfig { $0.leftCalibration = .fallback; $0.rightCalibration = .fallback }   // never carry another controller's calibration over
             loadCalibration(for: id)
             inputChannelName = "\(channel)"
             note("transport ready, input channel \(channel)")
@@ -273,6 +276,7 @@ final class AppModel {
                     let r = try await engine.initialize(plan: .inputOnly)
                     protocolState = await engine.state
                     connectedAt = Date()
+                    await readFactoryCalibration(using: engine)
                     note("protocol ready: \(r.steps.joined(separator: ", "))")
                 } catch {
                     protocolState = await engine.state
@@ -281,7 +285,7 @@ final class AppModel {
             }
         case .disconnected(_, let expected):
             note(expected ? "disconnected" : "unexpected disconnect", error: !expected)
-            connectedID = nil; connectedAt = nil; snapshot = nil; frozen = nil; frozenInput = nil; paused = false; rssi = nil
+            connectedID = nil; factoryCalibration = nil; connectedAt = nil; snapshot = nil; frozen = nil; frozenInput = nil; paused = false; rssi = nil
             input = inputEngine.neutral(); wizard = nil
             protocolState = .idle
             if !expected { errorMessage = "The controller disconnected." }
@@ -382,11 +386,38 @@ final class AppModel {
         } catch { wizardMessage = (error as? InputError)?.description ?? "\(error)"; fail(error) }
     }
 
+    /// Reset goes back to the controller's own factory calibration when it was read, else to nominal values.
     func resetCalibration() {
-        updateConfig { $0.leftCalibration = .fallback; $0.rightCalibration = .fallback }
+        let (l, r) = factoryCalibration.map { ($0[0], $0[1]) } ?? (.fallback, .fallback)
+        updateConfig { $0.leftCalibration = l; $0.rightCalibration = r }
         if let id = connectedID { UserDefaults.standard.removeObject(forKey: Self.calibrationKey(id)) }
         driftNotice = nil
-        note("calibration reset to nominal values")
+        note(factoryCalibration == nil ? "calibration reset to nominal values" : "calibration reset to the factory values")
+    }
+
+    /// Reads the factory stick calibration (two read-only flash reads, PRO-001 FL-05/06) and uses it
+    /// unless the user has already calibrated this controller with the wizard (INP-001 §6.1 priority).
+    private func readFactoryCalibration(using engine: ProtocolEngine) async {
+        do {
+            let f = try await engine.readFactoryCalibration()
+            func convert(_ b: StickCalibrationBlock) throws -> StickCalibration {
+                let c = StickCalibration(neutralX: Float(b.neutralX), neutralY: Float(b.neutralY),
+                                         travelPosX: Float(b.travelPosX), travelPosY: Float(b.travelPosY),
+                                         travelNegX: Float(b.travelNegX), travelNegY: Float(b.travelNegY), source: .factory)
+                try c.validate()
+                return c
+            }
+            let pair = [try convert(f.left), try convert(f.right)]
+            factoryCalibration = pair
+            if inputConfig.leftCalibration.source == .fallback && inputConfig.rightCalibration.source == .fallback {
+                updateConfig { $0.leftCalibration = pair[0]; $0.rightCalibration = pair[1] }
+                note("using the factory stick calibration")
+            } else {
+                note("factory stick calibration read; keeping your saved calibration")
+            }
+        } catch {
+            note("factory calibration not available (\(error)); using nominal values")
+        }
     }
 
     // Interim storage until the persistence layer exists (DATA-001): one JSON blob per controller.

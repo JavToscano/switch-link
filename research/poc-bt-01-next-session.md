@@ -30,6 +30,7 @@ Expected: `[init] state=ready` (or `degraded` if the firmware probe is silent), 
 | U2 | Dashboard | Stepper advances to Ready; battery, signal, session timer update; no "degraded" banner (if there is one, note the SL code) | HW firmware probe is off in the app |
 | U3 | Input Tester | Every button lights up and appears in the event list, including Home, Capture, L3/R3, and GL/GR/C if you have them | Confirms the 18 masks and the unconfirmed GL bit |
 | U4 | Input Tester, stick Y | Push the left stick **up**: does the dot move up? Same for the right stick. If not, tick "Flip raw Y direction" and tell me | Closes OI-IN-01 |
+| U4b | Factory calibration | Right after connecting, the Input Tester status row should say Calibration: factory (not nominal) and the left stick should rest near 0,0 without running the wizard; Diagnostics log shows "using the factory stick calibration". Reset Calibration returns to the factory values | HW-24 |
 | U5 | Calibration | Press Calibrate…, keep hands off, then rotate both sticks slowly until both bars fill; Accept. The "Calibration" line should change to SwitchLink and the rest drift (about +0.10 on left Y) should vanish | INP-001 wizard; real range is about 0.84 of nominal |
 | U6 | Persistence | Quit and reopen, reconnect: calibration is still applied | Interim UserDefaults storage |
 | U7 | Dead zone | Move "Inner dead zone" to 0.3 and watch the "After dead zone" view; small movements should read 0 | FR-IN-005 |
