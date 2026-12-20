@@ -21,5 +21,28 @@ Replace `<uuid>` with the literal UUID above (not the placeholder). Tell Claude 
 
 Expected: `[init] state=ready` (or `degraded` if the firmware probe is silent), one `[snapshot]` line per second, `[stats]` at the end with `lostReports` near 0.
 
-## UI check
-`swift run SwitchLinkApp`, then Scan for Controllers (Cmd+R), SYNC on the controller, Connect. Check: Input Tester shows every button you press (and the event list), sticks move, input rate near 33 Hz, Diagnostics shows lost reports near 0. Note anything that looks wrong, including which way the sticks move (axis direction is unverified).
+## UI check (P4 and the app screens)
+`swift run SwitchLinkApp` from your own terminal (Bluetooth permission needs it). Press SYNC, then Device Manager > Scan (Cmd+R) > Connect. Tick each item and report what differs.
+
+| # | Screen | Check | Why it matters |
+|---|---|---|---|
+| U1 | First run | The setup guide appears; Allow Bluetooth shows the system prompt only when pressed | UI-001 PO-01 |
+| U2 | Dashboard | Stepper advances to Ready; battery, signal, session timer update; no "degraded" banner (if there is one, note the SL code) | HW firmware probe is off in the app |
+| U3 | Input Tester | Every button lights up and appears in the event list, including Home, Capture, L3/R3, and GL/GR/C if you have them | Confirms the 18 masks and the unconfirmed GL bit |
+| U4 | Input Tester, stick Y | Push the left stick **up**: does the dot move up? Same for the right stick. If not, tick "Flip raw Y direction" and tell me | Closes OI-IN-01 |
+| U5 | Calibration | Press Calibrate…, keep hands off, then rotate both sticks slowly until both bars fill; Accept. The "Calibration" line should change to SwitchLink and the rest drift (about +0.10 on left Y) should vanish | INP-001 wizard; real range is about 0.84 of nominal |
+| U6 | Persistence | Quit and reopen, reconnect: calibration is still applied | Interim UserDefaults storage |
+| U7 | Dead zone | Move "Inner dead zone" to 0.3 and watch the "After dead zone" view; small movements should read 0 | FR-IN-005 |
+| U8 | Remap | Add Mapping: A acts as B; press A and check that B lights up. Remove it | FR-IN-012 |
+| U9 | Profiles | Create a second profile, change a setting, switch back: settings follow the profile | FR-PF |
+| U10 | Diagnostics | Logs filter and search work; Start Trace, press a few buttons, Stop, then Export with the trace; open the file and check that no UUID appears | SL-SY-012 redaction |
+| U11 | Disconnect | Turn the controller off: the app shows the disconnect, the sticks return to neutral, and reconnect works | Stale input safety |
+| U12 | Settings | Appearance switch works; "Show Setup Guide…" reopens the guide | |
+
+After each group, tell Claude "analiza" and paste anything odd (screenshot or the Diagnostics export).
+
+## Order that saves time
+1. U1 to U6 (10 minutes, no scripts).
+2. Runs 1 to 4 (IMU hunt, about 5 minutes each).
+3. Run 5 (battery), then runs 6 to 8.
+4. U7 to U12.
