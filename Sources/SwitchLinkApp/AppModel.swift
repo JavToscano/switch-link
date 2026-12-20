@@ -3,6 +3,7 @@ import Observation
 import SwiftUI
 import SwitchLinkBluetooth
 import SwitchLinkProtocol
+import SwitchLinkInput
 
 enum AppSection: String, CaseIterable, Identifiable {
     case deviceManager = "Device Manager"
@@ -52,11 +53,23 @@ final class AppModel {
     var paused = false
     var frozen: ControllerSnapshot?
     var buttonEvents: [LogLine] = []
+    var input = NormalizedInputState.neutral
+    var frozenInput: NormalizedInputState?
+    var inputConfig = InputConfig()
+    var selectedStick: StickSide = .left
+    var driftNotice: String?
+
+    /// Calibration wizard for both sticks at once (INP-001 §6.2). Nil when idle.
+    struct Wizard { var left = CalibrationSession(); var right = CalibrationSession() }
+    var wizard: Wizard?
+    var wizardMessage: String?
+    private var inputEngine = InputEngine()
 
     // Diagnostics
     var log: [LogLine] = []
 
     var shown: ControllerSnapshot? { paused ? frozen : snapshot }
+    var shownInput: NormalizedInputState { paused ? (frozenInput ?? input) : input }
     var isConnected: Bool { connectedID != nil && protocolState != .idle && protocolState != .initializing }
 
     private var manager: BluetoothManager?
@@ -131,6 +144,7 @@ final class AppModel {
     func togglePause() {
         paused.toggle()
         frozen = paused ? snapshot : nil
+        frozenInput = paused ? input : nil
     }
 
     // MARK: Event handling
@@ -145,6 +159,7 @@ final class AppModel {
             candidates.sort { $0.rssi > $1.rssi }
         case .transportReady(let id, _, let channel):
             connectedID = id
+            loadCalibration(for: id)
             inputChannelName = "\(channel)"
             note("transport ready, input channel \(channel)")
             Task {
@@ -161,7 +176,8 @@ final class AppModel {
             }
         case .disconnected(_, let expected):
             note(expected ? "disconnected" : "unexpected disconnect", error: !expected)
-            connectedID = nil; snapshot = nil; frozen = nil; paused = false; rssi = nil
+            connectedID = nil; snapshot = nil; frozen = nil; frozenInput = nil; paused = false; rssi = nil
+            input = inputEngine.neutral(); wizard = nil
             protocolState = .idle
             if !expected { errorMessage = "The controller disconnected." }
         case .rssi(_, let v):
@@ -174,15 +190,95 @@ final class AppModel {
 
     private func receive(_ s: ControllerSnapshot) {
         snapshot = s
-        if s.buttons != previousButtons {
-            let changed = s.buttons.symmetricDifference(previousButtons)
-            for b in ButtonCatalog.all where changed.contains(b.flag) {
-                let down = s.buttons.contains(b.flag)
-                buttonEvents.insert(LogLine(text: "\(b.name) \(down ? "pressed" : "released")"), at: 0)
+        if wizard != nil { feedWizard(s) }
+        let (state, events) = inputEngine.process(s)
+        input = state
+        for e in events {
+            switch e {
+            case .buttonPressed(let b): logButton("\(b.name) pressed")
+            case .buttonReleased(let b): logButton("\(b.name) released")
+            case .driftSuspected(let side, let off):
+                let text = "Stick drift suspected on the \(side == .left ? "left" : "right") stick (offset \(String(format: "%+.2f, %+.2f", off.x, off.y))). Increase the dead zone or recalibrate."
+                driftNotice = text; note(text, error: true)
+            default: break
             }
-            if buttonEvents.count > 60 { buttonEvents.removeLast(buttonEvents.count - 60) }
-            previousButtons = s.buttons
         }
+    }
+
+    private func logButton(_ text: String) {
+        buttonEvents.insert(LogLine(text: text), at: 0)
+        if buttonEvents.count > 60 { buttonEvents.removeLast(buttonEvents.count - 60) }
+    }
+
+    // MARK: Input configuration (INP-001 §7 to §9, §13)
+
+    /// Applies a configuration change atomically; an invalid one is rejected and the old one stays.
+    func updateConfig(_ change: (inout InputConfig) -> Void) {
+        var c = inputConfig
+        change(&c)
+        do { try inputEngine.apply(c); inputConfig = c } catch { fail(error) }
+    }
+
+    func updateStick(_ side: StickSide, _ change: (inout StickConfig) -> Void) {
+        updateConfig { c in
+            if side == .left { change(&c.left) } else { change(&c.right) }
+        }
+    }
+
+    func stickConfig(_ side: StickSide) -> StickConfig { side == .left ? inputConfig.left : inputConfig.right }
+
+    // MARK: Calibration wizard (FR-IN-004)
+
+    func startWizard() { wizard = Wizard(); wizardMessage = nil }
+
+    func cancelWizard() {
+        wizard = nil
+        wizardMessage = InputError.calibrationInterrupted.description
+        note(InputError.calibrationInterrupted.description)
+    }
+
+    private func feedWizard(_ s: ControllerSnapshot) {
+        guard var w = wizard else { return }
+        w.left.add(rawX: s.leftStick.x, rawY: s.leftStick.y)
+        w.right.add(rawX: s.rightStick.x, rawY: s.rightStick.y)
+        wizard = w
+        if w.left.phase == .failed || w.right.phase == .failed {
+            wizardMessage = "A stick moved while capturing the centre. Release both sticks and try again."
+        }
+    }
+
+    func acceptWizard() {
+        guard let w = wizard else { return }
+        do {
+            let l = try w.left.result(), r = try w.right.result()
+            updateConfig { $0.leftCalibration = l; $0.rightCalibration = r }
+            saveCalibration()
+            wizard = nil
+            note("calibration saved")
+        } catch { wizardMessage = (error as? InputError)?.description ?? "\(error)"; fail(error) }
+    }
+
+    func resetCalibration() {
+        updateConfig { $0.leftCalibration = .fallback; $0.rightCalibration = .fallback }
+        if let id = connectedID { UserDefaults.standard.removeObject(forKey: Self.calibrationKey(id)) }
+        driftNotice = nil
+        note("calibration reset to nominal values")
+    }
+
+    // Interim storage until the persistence layer exists (DATA-001): one JSON blob per controller.
+    private static func calibrationKey(_ id: PeripheralID) -> String { "calibration.\(id)" }
+
+    private func saveCalibration() {
+        guard let id = connectedID else { return }
+        let pair = [inputConfig.leftCalibration, inputConfig.rightCalibration]
+        if let data = try? JSONEncoder().encode(pair) { UserDefaults.standard.set(data, forKey: Self.calibrationKey(id)) }
+    }
+
+    private func loadCalibration(for id: PeripheralID) {
+        guard let data = UserDefaults.standard.data(forKey: Self.calibrationKey(id)),
+              let pair = try? JSONDecoder().decode([StickCalibration].self, from: data), pair.count == 2 else { return }
+        updateConfig { $0.leftCalibration = pair[0]; $0.rightCalibration = pair[1] }
+        note("loaded saved calibration")
     }
 
     private func note(_ text: String, error: Bool = false) {
@@ -191,7 +287,7 @@ final class AppModel {
     }
 
     private func fail(_ error: Error) {
-        let text = (error as? CustomStringConvertible)?.description ?? "\(error)"
+        let text = "\(error)"
         errorMessage = text
         note(text, error: true)
     }

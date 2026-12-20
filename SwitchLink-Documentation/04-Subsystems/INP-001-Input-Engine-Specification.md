@@ -322,7 +322,7 @@ stateDiagram-v2
 | RangeSweep | User rotates the stick around the gate fully. The engine tracks min/max per axis and angular sector coverage (e.g. 16 sectors; each sector must have a sample with radial magnitude above a coverage threshold). | travelPos = maxRaw - neutral, travelNeg = neutral - minRaw per axis. |
 | Review | Show before/after circle plot. | Must pass §6.4. |
 
-Parameters (all Provisional design values pending PoC-BT-01; stored in a configuration table, not hard-coded): N = 64 samples, sigma_center = 6 raw counts, sector count = 16, coverage threshold = 0.85 normalized, sweep timeout = 30 s. These are tuning knobs, not device facts.
+Implementation note (P4): sector coverage is measured relative to the largest radius reached by the stick (a sector is covered when its farthest sample reaches 85 % of it, after a minimum radius of 0.4 of nominal travel). A fixed threshold of 0.85 of nominal travel was dropped because the sticks measured in PoC-BT-01 reach only about 0.84 of 2047 counts (PRO-001 §18, HW-05). Parameters (all Provisional design values pending PoC-BT-01; stored in a configuration table, not hard-coded): N = 64 samples, sigma_center = 6 raw counts, sector count = 16, coverage threshold = 0.85 normalized, sweep timeout = 30 s. These are tuning knobs, not device facts.
 
 ### 6.3 Calibration scope limits
 

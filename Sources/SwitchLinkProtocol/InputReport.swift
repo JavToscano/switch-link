@@ -28,6 +28,7 @@ public struct Buttons: OptionSet, Sendable, Hashable {
 public struct StickRaw: Sendable, Equatable {
     public var x: UInt16
     public var y: UInt16
+    public init(x: UInt16, y: UInt16) { self.x = x; self.y = y }
 }
 
 /// Power info byte (IR-02, class C3; semantics of the flags are unverified, PRO-001 §9.4).
@@ -37,6 +38,9 @@ public struct PowerInfo: Sendable, Equatable {
     /// Level nibble 0...9; no percentage mapping is known (N-007).
     public var level: UInt8
     public var raw: UInt8
+    public init(externalPower: Bool, charging: Bool, level: UInt8, raw: UInt8) {
+        self.externalPower = externalPower; self.charging = charging; self.level = level; self.raw = raw
+    }
 }
 
 /// Decoded raw-normalised controller state (API-001 `ControllerSnapshot`). Motion is not decoded:
@@ -54,6 +58,14 @@ public struct ControllerSnapshot: Sendable, Equatable {
     public var hostTime: UInt64
     /// Whole payload, kept as the diagnostics side channel (PRO-001 §17 rule 4).
     public var raw: Data
+
+    public init(counter: UInt8 = 0, power: PowerInfo = PowerInfo(externalPower: false, charging: false, level: 0, raw: 0),
+                buttons: Buttons = [], leftStick: StickRaw, rightStick: StickRaw, featureIndicator: UInt8 = 0x30,
+                motionLength: UInt8 = 0, hostTime: UInt64 = 0, raw: Data = Data()) {
+        self.counter = counter; self.power = power; self.buttons = buttons
+        self.leftStick = leftStick; self.rightStick = rightStick; self.featureIndicator = featureIndicator
+        self.motionLength = motionLength; self.hostTime = hostTime; self.raw = raw
+    }
 }
 
 public enum ReportParseError: Error, Sendable, Equatable {
