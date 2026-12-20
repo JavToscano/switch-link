@@ -137,6 +137,7 @@ Each phase lists objective, scope, tasks, dependencies, risks (RISK-001 IDs), de
 
 | Item | Content |
 |---|---|
+| UI progress | SwiftUI app (`SwitchLinkApp`): Dashboard, Device Manager, Input Tester (with calibration wizard, stick controls and button remapping), Profiles (named, persisted interim in `UserDefaults`), Diagnostics, Settings, first-run guide, menu bar item. Motion Lab and Haptics Studio are honest placeholders until IMU and rumble data exist. Not visually reviewed with a controller yet |
 | Progress | **Implemented** in `Sources/SwitchLinkInput` (pure `InputEngine` value type): logical buttons, hat and SOCD, calibration with plausibility checks and a two-phase wizard, normalisation, invert/swap, radial and axial dead zones, curves, sensitivity, hysteresis and EMA filters, remap, passive drift monitor, events; 34 tests. Wired into the Input Tester with live controls. **Not done:** reading factory/user calibration from controller flash (needs the flash-read format, PRO-001 C6), profiles and persistence (calibration is stored interim in `UserDefaults`), the active drift test, stale-input neutral timer (SL-IN-014), analog trigger synthesis. Open: raw Y direction (OI-IN-01) |
 | Objective | Normalised, calibrated input pipeline L5 |
 | Scope | FR-IN-001..012 (profile settings consumed through a configuration interface) |

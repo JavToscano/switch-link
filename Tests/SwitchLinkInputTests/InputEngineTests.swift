@@ -344,3 +344,28 @@ struct EngineBehaviourTests {
         #expect(InputError.allCases.count == 14)
     }
 }
+
+/// Profiles are stored as JSON, so every configuration type must survive a round trip.
+struct ConfigurationCodingTests {
+    @Test func stickConfigRoundTripsIncludingCurves() throws {
+        var c = StickConfig()
+        c.deadzone = .axial; c.innerDeadzone = 0.2; c.curve = .piecewise([Vec2(0, 0), Vec2(0.5, 0.2), Vec2(1, 1)])
+        c.invertY = true; c.emaTauMs = 12
+        let back = try JSONDecoder().decode(StickConfig.self, from: JSONEncoder().encode(c))
+        #expect(back == c)
+        for curve in [ResponseCurve.linear, .power(1.5), .sCurve(0.3)] {
+            let d = try JSONDecoder().decode(ResponseCurve.self, from: JSONEncoder().encode(curve))
+            #expect(d == curve)
+        }
+    }
+
+    @Test func mappingAndPolicyRoundTrip() throws {
+        let m = ButtonMapping(rules: [.a: .b, .x: .none, .zl: .l], swapSticks: true)
+        #expect(try JSONDecoder().decode(ButtonMapping.self, from: JSONEncoder().encode(m)) == m)
+        for p in [SOCDPolicy.neutral, .lastInputWins, .passthrough] {
+            #expect(try JSONDecoder().decode(SOCDPolicy.self, from: JSONEncoder().encode(p)) == p)
+        }
+        let cal = StickCalibration(neutralX: 2030, neutralY: 2250, travelPosX: 1700, travelPosY: 1500, travelNegX: 1650, travelNegY: 1800, source: .switchLink)
+        #expect(try JSONDecoder().decode(StickCalibration.self, from: JSONEncoder().encode(cal)) == cal)
+    }
+}

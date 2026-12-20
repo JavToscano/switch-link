@@ -1,9 +1,9 @@
 import Foundation
 
-public enum DeadzoneMode: Sendable, Equatable { case none, radial, axial }
+public enum DeadzoneMode: String, Sendable, Equatable, Codable { case none, radial, axial }
 
 /// Response curves applied to the magnitude after the deadzone (INP-001 §8).
-public enum ResponseCurve: Sendable, Equatable {
+public enum ResponseCurve: Sendable, Equatable, Codable {
     case linear
     case power(Float)          // p in [0.5, 3.0]
     case sCurve(Float)         // s in [0, 1]
@@ -38,7 +38,7 @@ public enum ResponseCurve: Sendable, Equatable {
 }
 
 /// Per-stick processing settings (INP-001 §7 to §10). Defaults are provisional design values.
-public struct StickConfig: Sendable, Equatable {
+public struct StickConfig: Sendable, Equatable, Codable {
     /// SwitchLink treats +Y as up. Which raw Y direction is up has not been verified on hardware
     /// (INP-001 OI-IN-01): `flipWireY` is the single correction point.
     public var flipWireY = false

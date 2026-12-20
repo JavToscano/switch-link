@@ -6,15 +6,25 @@ import SwitchLinkProtocol
 import SwitchLinkInput
 
 enum AppSection: String, CaseIterable, Identifiable {
+    case dashboard = "Dashboard"
     case deviceManager = "Device Manager"
     case inputTester = "Input Tester"
+    case motionLab = "Motion Lab"
+    case haptics = "Haptics Studio"
+    case profiles = "Profiles"
     case diagnostics = "Diagnostics"
+    case settings = "Settings"
     var id: String { rawValue }
     var symbol: String {
         switch self {
+        case .dashboard: "gauge"
         case .deviceManager: "gamecontroller"
         case .inputTester: "slider.horizontal.3"
+        case .motionLab: "gyroscope"
+        case .haptics: "waveform"
+        case .profiles: "person.crop.rectangle.stack"
         case .diagnostics: "stethoscope"
+        case .settings: "gearshape"
         }
     }
 }
@@ -30,7 +40,13 @@ struct LogLine: Identifiable {
 /// and publishes view state; views never touch `BluetoothManager` or `ProtocolEngine` directly.
 @MainActor @Observable
 final class AppModel {
-    var section: AppSection = .deviceManager
+    var section: AppSection = .dashboard
+
+    let profiles = ProfileStore()
+    let settings = AppSettings()
+    var connectedAt: Date?
+    var reconnectCount = 0
+    private var launched = false
 
     // Device Manager
     var candidates: [Candidate] = []
@@ -68,6 +84,8 @@ final class AppModel {
     // Diagnostics
     var log: [LogLine] = []
 
+    /// Firmware is not queried by the app yet (command 0x10 untested on hardware).
+    var firmwareText: String { "not queried" }
     var shown: ControllerSnapshot? { paused ? frozen : snapshot }
     var shownInput: NormalizedInputState { paused ? (frozenInput ?? input) : input }
     var isConnected: Bool { connectedID != nil && protocolState != .idle && protocolState != .initializing }
@@ -109,6 +127,32 @@ final class AppModel {
             }
         })
         return (m, e)
+    }
+
+    // MARK: Launch, profiles, Bluetooth permission
+
+    /// Called once when the window appears: applies the active profile and honours auto-connect.
+    func launch() {
+        guard !launched else { return }
+        launched = true
+        applyActiveProfile()
+        if settings.autoConnectLast, settings.lastControllerID != nil, settings.onboardingDone { startScan() }
+    }
+
+    func applyActiveProfile() {
+        updateConfig { profiles.active.apply(to: &$0) }
+    }
+
+    func activateProfile(_ id: UUID) {
+        guard wizard == nil else { errorMessage = "Finish or cancel the calibration before switching profiles."; return }
+        profiles.activeID = id
+        applyActiveProfile()
+        note("profile \"\(profiles.active.name)\" activated")
+    }
+
+    /// Creates the Bluetooth stack, which triggers the system permission prompt (UI-001 PO-01).
+    func prepareBluetooth() {
+        Task { _ = await ensureStack(); note("Bluetooth initialised") }
     }
 
     // MARK: Actions
@@ -153,12 +197,19 @@ final class AppModel {
         switch ev {
         case .stateChanged(let s):
             connection = s
+            if case .reconnecting = s { reconnectCount += 1 }
             if case .failed(let e) = s { errorMessage = e.description; note(e.description, error: true) }
         case .candidate(let c):
             if let i = candidates.firstIndex(where: { $0.id == c.id }) { candidates[i] = c } else { candidates.append(c) }
             candidates.sort { $0.rssi > $1.rssi }
+            if settings.autoConnectLast, connectedID == nil, c.classification.isConnectable,
+               c.id.description == settings.lastControllerID {
+                note("auto-connecting to the last controller")
+                connect(c)
+            }
         case .transportReady(let id, _, let channel):
             connectedID = id
+            settings.lastControllerID = id.description
             loadCalibration(for: id)
             inputChannelName = "\(channel)"
             note("transport ready, input channel \(channel)")
@@ -168,6 +219,7 @@ final class AppModel {
                 do {
                     let r = try await engine.initialize(plan: .inputOnly)
                     protocolState = await engine.state
+                    connectedAt = Date()
                     note("protocol ready: \(r.steps.joined(separator: ", "))")
                 } catch {
                     protocolState = await engine.state
@@ -176,7 +228,7 @@ final class AppModel {
             }
         case .disconnected(_, let expected):
             note(expected ? "disconnected" : "unexpected disconnect", error: !expected)
-            connectedID = nil; snapshot = nil; frozen = nil; frozenInput = nil; paused = false; rssi = nil
+            connectedID = nil; connectedAt = nil; snapshot = nil; frozen = nil; frozenInput = nil; paused = false; rssi = nil
             input = inputEngine.neutral(); wizard = nil
             protocolState = .idle
             if !expected { errorMessage = "The controller disconnected." }
@@ -216,7 +268,7 @@ final class AppModel {
     func updateConfig(_ change: (inout InputConfig) -> Void) {
         var c = inputConfig
         change(&c)
-        do { try inputEngine.apply(c); inputConfig = c } catch { fail(error) }
+        do { try inputEngine.apply(c); inputConfig = c; profiles.updateActive(from: c) } catch { fail(error) }
     }
 
     func updateStick(_ side: StickSide, _ change: (inout StickConfig) -> Void) {
@@ -226,6 +278,21 @@ final class AppModel {
     }
 
     func stickConfig(_ side: StickSide) -> StickConfig { side == .left ? inputConfig.left : inputConfig.right }
+
+    /// Deletes profiles, calibration and settings (UI-001 §5.7); the controller connection stays.
+    func resetAllData() {
+        let d = UserDefaults.standard
+        for k in d.dictionaryRepresentation().keys where k.hasPrefix("profiles.") || k.hasPrefix("settings.") || k.hasPrefix("calibration.") {
+            d.removeObject(forKey: k)
+        }
+        let fresh = Profile(name: "Default")
+        profiles.profiles = [fresh]; profiles.activeID = fresh.id
+        settings.appearance = .system; settings.autoConnectLast = false; settings.showMenuBarItem = true
+        settings.lastControllerID = nil; settings.onboardingDone = true
+        updateConfig { $0 = InputConfig() }
+        driftNotice = nil
+        note("all data reset")
+    }
 
     // MARK: Calibration wizard (FR-IN-004)
 

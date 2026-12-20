@@ -38,6 +38,7 @@ struct InputTesterView: View {
                     }
                     .pickerStyle(.segmented).frame(maxWidth: 520)
                     StickControls()
+                    RemapEditor()
                     StatusRow(snapshot: s, input: input)
                 } else {
                     ContentUnavailableView(

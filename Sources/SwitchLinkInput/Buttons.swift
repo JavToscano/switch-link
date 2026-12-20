@@ -65,7 +65,7 @@ public enum Hat: Sendable, Equatable {
 }
 
 /// Policy for opposing D-pad directions (INP-001 §3.2). Default `neutral` (Provisional).
-public enum SOCDPolicy: Sendable, Equatable {
+public enum SOCDPolicy: String, Sendable, Equatable, Codable {
     case neutral, lastInputWins, passthrough
 
     /// Returns the resolved set and whether an inconsistent state (SL-IN-008) was seen.
@@ -92,7 +92,7 @@ public enum SOCDPolicy: Sendable, Equatable {
 /// Button remapping (INP-001 §13): rules map a source to a target or to `.none` (disabled); they are
 /// evaluated on the physical set and never chain. Many-to-one is allowed, one-to-many cannot be
 /// expressed. Unmapped buttons pass through.
-public struct ButtonMapping: Sendable, Equatable {
+public struct ButtonMapping: Sendable, Equatable, Codable {
     public var rules: [LogicalButton: LogicalButton]
     public var swapSticks: Bool
 

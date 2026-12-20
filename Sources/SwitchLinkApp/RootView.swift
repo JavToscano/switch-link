@@ -14,14 +14,45 @@ struct RootView: View {
                     .padding(.horizontal, 16).padding(.vertical, 8)
                 Divider()
                 if let message = model.errorMessage {
-                    ErrorBanner(message: message) { model.errorMessage = nil }
+                    ErrorBanner(message: message, action: nil) { model.errorMessage = nil }
                 }
+                if let banner = setupBanner { banner }
                 switch model.section {
+                case .dashboard: DashboardView()
                 case .deviceManager: DeviceManagerView()
                 case .inputTester: InputTesterView()
+                case .motionLab: UnavailableFeatureView(
+                    title: "Motion Lab", symbol: "gyroscope",
+                    summary: "Motion data is not available from the controller yet.",
+                    details: ["No IMU data has been observed: with feature mask 0x2F the motion bytes of the input report stayed at zero while the controller was moved (PoC-BT-01, PRO-001 §18, HW-14).",
+                              "Other input characteristics and masks are still to be tested (PoC-MO-01).",
+                              "This screen will show orientation and raw sensor values once motion data is found."])
+                case .haptics: UnavailableFeatureView(
+                    title: "Haptics Studio", symbol: "waveform",
+                    summary: "Rumble is not implemented yet.",
+                    details: ["The HD rumble format over Bluetooth is not documented well enough to send it safely (PoC-HA-01 has not run).",
+                              "Only the documented sample-playback command is a candidate, and it has not been tested on the controller."])
+                case .profiles: ProfilesView()
                 case .diagnostics: DiagnosticsView()
+                case .settings: SettingsView()
                 }
             }
+        }
+        .preferredColorScheme(model.settings.appearance.scheme)
+        .task { model.launch() }
+        .sheet(isPresented: Binding(get: { !model.settings.onboardingDone }, set: { if !$0 { model.settings.onboardingDone = true } })) {
+            OnboardingSheet()
+        }
+    }
+
+    /// Setup banner (UI-001 §5.1, PO-03): Bluetooth denial or an off radio is the only blocking state.
+    private var setupBanner: AnyView? {
+        switch model.centralState {
+        case .unauthorized:
+            return AnyView(ErrorBanner(message: "SL-BT-003 Bluetooth permission is needed. Allow SwitchLink in System Settings > Privacy & Security > Bluetooth.", action: ("Open System Settings", SystemSettings.openBluetoothPrivacy)) { })
+        case .poweredOff:
+            return AnyView(ErrorBanner(message: "SL-BT-002 Bluetooth is turned off. Turn it on to connect a controller.", action: nil) { })
+        default: return nil
         }
     }
 
@@ -60,19 +91,21 @@ struct RootView: View {
         switch s {
         case .deviceManager: model.candidates.count
         case .diagnostics: model.log.filter(\.isError).count
-        case .inputTester: 0
+        case .dashboard, .inputTester, .motionLab, .haptics, .profiles, .settings: 0
         }
     }
 }
 
 struct ErrorBanner: View {
     let message: String
+    var action: (String, () -> Void)?
     let dismiss: () -> Void
     var body: some View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             Text(message).textSelection(.enabled)
             Spacer()
+            if let action { Button(action.0, action: action.1) }
             Button("Dismiss", action: dismiss)
         }
         .padding(10)
