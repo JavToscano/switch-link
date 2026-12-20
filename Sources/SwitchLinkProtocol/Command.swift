@@ -5,6 +5,37 @@ import Foundation
 /// erases (0x02 sub 2/3/5), firmware update (0x0D), pairing (0x15), shutdown (0x06) and the
 /// unknown commands (RISK-017, PRO-001 §13). They cannot be built by any caller.
 public enum ProtocolCommand: Sendable, Equatable {
+    /// The only flash regions SwitchLink may read: the blocks the official console reads at connect
+    /// (PRO-001 §8.1 steps 4, 13-17, 19; IMU bias per §9.6 IMU-08). Arbitrary addresses and lengths
+    /// are not expressible, and there is no write or erase case.
+    public enum FlashBlock: CaseIterable, Sendable {
+        case deviceInfo, factoryCalibrationA, factoryCalibrationB, userCalibration, gyroBias, accelBias, unknown13060
+
+        public var address: UInt32 {
+            switch self {
+            case .deviceInfo: 0x13000
+            case .factoryCalibrationA: 0x13080
+            case .factoryCalibrationB: 0x130C0
+            case .userCalibration: 0x1FC040
+            case .gyroBias: 0x13040
+            case .accelBias: 0x13100
+            case .unknown13060: 0x13060
+            }
+        }
+
+        public var length: UInt8 {
+            switch self {
+            case .deviceInfo, .factoryCalibrationA, .factoryCalibrationB, .userCalibration: 0x40
+            case .gyroBias: 0x10
+            case .accelBias: 0x18
+            case .unknown13060: 0x20
+            }
+        }
+    }
+
+    /// Vibration sample ids (PRO-001 §11.3). Only the soft click the console plays at connect.
+    public enum Sample: UInt8, Sendable { case softClick = 3 }
+
     public enum FeatureStep: UInt8, Sendable { case info = 0x01, setMask = 0x02, clearMask = 0x03, enable = 0x04, disable = 0x05 }
 
     /// CMD-09 feature select (PRO-001 §6.4).
@@ -16,6 +47,10 @@ public enum ProtocolCommand: Sendable, Equatable {
     case batteryChargeStatus
     /// CMD-06 player LED pattern, sub 0x07 (byte 0 bits 0-3 = LED 1-4).
     case playerLED(pattern: UInt8)
+    /// CMD-02 sub 0x04: read memory (read only, PRO-001 §6.3). Documented blocks only.
+    case flashRead(FlashBlock)
+    /// CMD-07 sub 0x02: play a stored vibration sample (PRO-001 §11.3).
+    case playSample(Sample)
 
     public var commandID: UInt8 {
         switch self {
@@ -23,6 +58,8 @@ public enum ProtocolCommand: Sendable, Equatable {
         case .firmwareInfo: 0x10
         case .batteryVoltage, .batteryChargeStatus: 0x0B
         case .playerLED: 0x09
+        case .flashRead: 0x02
+        case .playSample: 0x0A
         }
     }
 
@@ -33,6 +70,8 @@ public enum ProtocolCommand: Sendable, Equatable {
         case .batteryVoltage: 0x03
         case .batteryChargeStatus: 0x04
         case .playerLED: 0x07
+        case .flashRead: 0x04
+        case .playSample: 0x02
         }
     }
 
@@ -41,6 +80,11 @@ public enum ProtocolCommand: Sendable, Equatable {
         case .featureSelect(_, let mask): [mask, 0, 0, 0]
         case .firmwareInfo, .batteryVoltage, .batteryChargeStatus: []
         case .playerLED(let pattern): [pattern & 0x0F, 0, 0, 0, 0, 0, 0, 0]
+        case .flashRead(let b):
+            // <length> 7e 00 00 <address, little endian> (PRO-001 §8.1 step 4)
+            [b.length, 0x7e, 0, 0, UInt8(b.address & 0xFF), UInt8((b.address >> 8) & 0xFF),
+             UInt8((b.address >> 16) & 0xFF), UInt8((b.address >> 24) & 0xFF)]
+        case .playSample(let s): [s.rawValue, 0, 0, 0]
         }
     }
 }

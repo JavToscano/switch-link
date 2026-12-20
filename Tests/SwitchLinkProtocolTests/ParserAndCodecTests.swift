@@ -106,6 +106,25 @@ struct CommandCodecTests {
         #expect(hex(CommandCodec.encode(.batteryChargeStatus)) == "0b 91 01 04 00 00 00 00")
     }
 
+    /// Bytes as documented for the console init (PRO-001 §8.1 steps 4, 10, 13-19).
+    @Test func flashReadAndSampleMatchTheDocumentedBytes() {
+        #expect(hex(CommandCodec.encode(.flashRead(.deviceInfo))) == "02 91 01 04 00 08 00 00 40 7e 00 00 00 30 01 00")
+        #expect(hex(CommandCodec.encode(.flashRead(.factoryCalibrationA))) == "02 91 01 04 00 08 00 00 40 7e 00 00 80 30 01 00")
+        #expect(hex(CommandCodec.encode(.flashRead(.userCalibration))) == "02 91 01 04 00 08 00 00 40 7e 00 00 40 c0 1f 00")
+        #expect(hex(CommandCodec.encode(.flashRead(.gyroBias))) == "02 91 01 04 00 08 00 00 10 7e 00 00 40 30 01 00")
+        #expect(hex(CommandCodec.encode(.flashRead(.accelBias))) == "02 91 01 04 00 08 00 00 18 7e 00 00 00 31 01 00")
+        #expect(hex(CommandCodec.encode(.flashRead(.unknown13060))) == "02 91 01 04 00 08 00 00 20 7e 00 00 60 30 01 00")
+        #expect(hex(CommandCodec.encode(.playSample(.softClick))) == "0a 91 01 02 00 04 00 00 03 00 00 00")
+    }
+
+    /// Reads stay inside the flash region the console reads and never exceed the BLE read limit (0x4F).
+    @Test func everyFlashBlockIsInsideTheDocumentedRange() {
+        for b in ProtocolCommand.FlashBlock.allCases {
+            #expect(b.length >= 1 && b.length <= 0x4F)
+            #expect(b.address >= 0x13000 && b.address + UInt32(b.length) <= 0x1FC080)
+        }
+    }
+
     @Test func playerLEDMasksToFourBits() {
         let d = CommandCodec.encode(.playerLED(pattern: 0xFF))
         #expect(d[5] == 8 && d[8] == 0x0F)
@@ -134,10 +153,13 @@ struct CommandCodecTests {
 
     /// RISK-017: no flash write/erase, firmware update, pairing, shutdown or unknown command is expressible.
     @Test func forbiddenCommandIDsCannotBeBuilt() {
-        let all: [ProtocolCommand] = [.firmwareInfo, .batteryVoltage, .batteryChargeStatus, .playerLED(pattern: 1)]
+        let all: [ProtocolCommand] = [.firmwareInfo, .batteryVoltage, .batteryChargeStatus, .playerLED(pattern: 1), .playSample(.softClick)]
             + [.info, .setMask, .clearMask, .enable, .disable].map { .featureSelect($0, mask: 0xFF) }
-        let forbidden: Set<UInt8> = [0x02, 0x03, 0x06, 0x0D, 0x15, 0x07, 0x11, 0x16]
+            + ProtocolCommand.FlashBlock.allCases.map { .flashRead($0) }
+        let forbidden: Set<UInt8> = [0x03, 0x06, 0x0D, 0x15, 0x07, 0x11, 0x16, 0x01, 0x08]
         for c in all { #expect(!forbidden.contains(c.commandID)) }
+        // Flash (0x02) is allowed only as sub 0x04, read memory; sub 1, 2, 3 and 5 must never appear.
+        for c in all where c.commandID == 0x02 { #expect(c.subcommandID == 0x04) }
     }
 
     @Test func firmwareInfoDecodesVersionBytes() throws {

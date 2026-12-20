@@ -11,6 +11,7 @@ usage:
   switchlink-poc scan [--seconds N] [--all]
       Raw scan; prints every Nintendo-looking advertisement (manufacturer data as hex).
   switchlink-poc engine <peripheral-uuid> [--mask HEX] [--no-probe] [--seconds N]   (P3: ProtocolEngine over the real controller; prints init report, 1 snapshot/s and statistics)
+  switchlink-poc stage-a <peripheral-uuid> [--seconds N] [--out FILE]   (PoC-MO-01 stage A, approved by the owner: read-only flash reads, battery, LED, click sample, feature select in console order; then watches f9 for motion)
   switchlink-poc connect <peripheral-uuid> [--init none|joycon2|pro|mask] [--mask HEX] [--seconds N] [--out FILE] [--log-all] [--extra fd2,f8,fde,d3bd]
       Connect, record GATT table, subscribe, log input reports and cadence.
       --extra LIST    : also subscribe to these input characteristics (fd2 = common report 0x05, f8, fde, d3bd); their data is logged as 'response' records with the channel UUID
@@ -234,10 +235,80 @@ func runEngine(_ args: [String]) async {
     await manager.disconnect()
 }
 
+/// PoC-MO-01 stage A (research/imu-enable-command-review.md). Only commands that exist in
+/// `ProtocolCommand` can be sent: no flash writes, no firmware update, no pairing, no unknown commands.
+func runStageA(_ args: [String]) async {
+    guard args.count >= 2, let uuid = UUID(uuidString: args[1]) else { print(usage); exit(2) }
+    let seconds = Int(arg("--seconds", in: args) ?? "") ?? 30
+    let out = arg("--out", in: args) ?? "poc-stage-a-\(Int(Date().timeIntervalSince1970)).jsonl"
+    let ev = Evidence(path: out)
+    ev.write("start", ["stage": "A", "peripheral": uuid.uuidString, "seconds": seconds, "file": out])
+    let manager = BluetoothManager(transport: CoreBluetoothTransport())
+    let engine = ProtocolEngine(link: manager)
+    await engine.start()
+    do { try await manager.connect(to: PeripheralID(uuid)) } catch { ev.write("connect-failed", ["error": "\(error)"]); exit(1) }
+    do {
+        let r = try await engine.initialize(plan: .inputOnly)
+        ev.write("init", ["steps": r.steps.joined(separator: ", "), "firmware": r.firmware.map { "\($0.versionString) raw=\(hex($0.raw))" } ?? "-"])
+    } catch { ev.write("init-failed", ["error": "\(error)"]); exit(1) }
+
+    // Collect every report from now on (counter, raw bytes) for the motion analysis.
+    actor Collected { var raws: [Data] = []; func add(_ d: Data) { raws.append(d) }; func all() -> [Data] { raws } }
+    let got = Collected()
+    let collector = Task {
+        for await s in engine.reportStream { await got.add(s.raw) }
+    }
+
+    func run(_ label: String, _ command: ProtocolCommand) async {
+        let request = CommandCodec.encode(command)
+        do {
+            let f = try await engine.submit(command)
+            ev.write("cmd", ["label": label, "request": hex(request), "ack": f.ack, "unknown4": f.unknownByte4, "data": hex(f.data), "dataLength": f.data.count])
+        } catch {
+            ev.write("cmd-failed", ["label": label, "request": hex(request), "error": "\(error)"])
+        }
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+
+    // Console order (PRO-001 §8.1): connection sample and LED (10, 11), set mask (12), reads (13-19), enable (21).
+    await run("battery voltage", .batteryVoltage)
+    await run("battery charge status", .batteryChargeStatus)
+    await run("sample soft click", .playSample(.softClick))
+    await run("player LED 1", .playerLED(pattern: 0x01))
+    await run("feature select: set mask 0x2f", .featureSelect(.setMask, mask: 0x2F))
+    for b in ProtocolCommand.FlashBlock.allCases {
+        await run("flash read \(b) @0x\(String(b.address, radix: 16))", .flashRead(b))
+    }
+    try? await Task.sleep(for: .milliseconds(500))
+    await run("feature select: enable mask 0x2f", .featureSelect(.enable, mask: 0x2F))
+
+    print("\n>>> NOW: keep the controller still for 5 seconds, then rotate and shake it for the rest of the \(seconds) s <<<\n")
+    try? await Task.sleep(for: .seconds(seconds))
+
+    let raws = await got.all()
+    collector.cancel()
+    let full = raws.filter { $0.count >= 0x42 }
+    var summary: [String: Any] = ["reports": raws.count]
+    if let first = full.first {
+        let changing = (0xC..<first.count).filter { i in full.contains { $0[$0.startIndex + i] != first[first.startIndex + i] } }
+        let motionLens = Set(full.map { $0[$0.startIndex + 0x41] })
+        summary["bytesChangingFrom0xC"] = changing.map { String(format: "0x%02x", $0) }.joined(separator: " ")
+        summary["motionLengthValues"] = motionLens.sorted().map(String.init).joined(separator: ",")
+        summary["verdict"] = (changing.isEmpty && motionLens == [0]) ? "no motion data" : "MOTION DATA CANDIDATE"
+    }
+    ev.write("summary", summary)
+    for r in raws { ev.write("input", ["hex": hex(r)], echo: false)
+    }
+    await engine.stop()
+    await manager.disconnect()
+    print("evidence written to \(out)")
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "scan": await runScan(args)
 case "connect": await runConnect(args)
 case "engine": await runEngine(args)
+case "stage-a": await runStageA(args)
 default: print(usage); exit(2)
 }

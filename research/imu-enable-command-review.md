@@ -1,6 +1,6 @@
 # IMU enable: command review for approval (PoC-MO-01, step 2)
 
-Status: **for the owner's decision. Nothing in this file has been sent to the controller.**
+Status: **stage A approved by the owner; stages B and C still need an explicit yes.** Run it with `swift run switchlink-poc stage-a <uuid> --seconds 30` (writes `poc-stage-a-*.jsonl`).
 Evidence base: PRO-001 §6.3, §6.4, §8, §13 and §18 (HW-14, HW-17 to HW-21). One unit, firmware 2.1.11.
 
 ## Why this is needed
