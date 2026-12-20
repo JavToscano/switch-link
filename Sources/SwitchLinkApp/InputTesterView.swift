@@ -252,7 +252,7 @@ struct StickControls: View {
                 HStack(spacing: 20) {
                     Toggle("Invert X", isOn: Binding(get: { cfg.invertX }, set: { v in model.updateStick(side) { $0.invertX = v } }))
                     Toggle("Invert Y", isOn: Binding(get: { cfg.invertY }, set: { v in model.updateStick(side) { $0.invertY = v } }))
-                    Toggle("Flip raw Y direction (unverified)", isOn: Binding(get: { cfg.flipWireY }, set: { v in model.updateStick(side) { $0.flipWireY = v } }))
+                    Toggle("Flip raw Y direction", isOn: Binding(get: { cfg.flipWireY }, set: { v in model.updateStick(side) { $0.flipWireY = v } }))
                 }
                 Button("Reset These Settings") { model.updateStick(side) { $0 = StickConfig() } }
             }
@@ -312,7 +312,6 @@ struct StatusRow: View {
             if input.quality.leftCalibration == .fallback {
                 Text("Using nominal calibration (centre 2048). Run Calibrate… for accurate centre and range.")
             }
-            Text("The vertical direction of the raw stick values is not verified yet; use “Flip raw Y direction” if up reads as down.")
         }
         .font(.callout)
         .foregroundStyle(.secondary)

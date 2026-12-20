@@ -762,7 +762,7 @@ Items depending on hardware not yet available (ACC-IN-01 to ACC-IN-03, -06) cann
 
 | ID | Item | Resolution path |
 |---|---|---|
-| OI-IN-01 | Physical Y direction and sign of raw stick values relative to SwitchLink convention | PoC-BT-01 |
+| OI-IN-01 | Physical Y direction and sign of raw stick values relative to SwitchLink convention | **Closed for one unit** (PRO-001 HW-16): raw Y is +Y up, no flip needed; `flipWireY` stays false by default and remains as the single correction point |
 | OI-IN-02 | Whether to honour controller user calibration for the right stick (location discrepancy C6) | PoC-BT-01 flash-read comparison |
 | OI-IN-03 | Interpretation of calibration block pairs (absolute vs offset) | PoC-BT-01 |
 | OI-IN-04 | Stick gate shape (circular/octagonal) and need for gate mapping | Hardware measurement |
